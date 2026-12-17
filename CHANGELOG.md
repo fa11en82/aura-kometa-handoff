@@ -7,6 +7,8 @@
   they win over `aura-handoff.ini`. Settings are read again on every run.
 - New options: `--loop`, `--once`, `--health`.
 - Moved from kometa-base to this repo; the ZIP is attached to each release.
+- Windows: runs without Docker (file lock, paths, text encoding fixed), `aura-handoff.bat` for Task Scheduler,
+  Windows steps in the README; tested on Windows in CI.
 
 ## 1.4.0 (2026-12-16)
 - A staging top folder is a Plex library by its name or by one of its root folder names (AURA's `{{LibraryFolderName}}`);

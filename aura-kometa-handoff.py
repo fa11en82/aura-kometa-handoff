@@ -49,9 +49,15 @@ Settings come from aura-handoff.ini next to this script (or --config FILE, or HA
 can also be given as an environment variable, which wins: HANDOFF_<SETTING> (HANDOFF_STAGING, HANDOFF_AURA_DB,
 HANDOFF_HOLD_HOURS…), HANDOFF_PLEX_URL / HANDOFF_PLEX_TOKEN, HANDOFF_LIBRARIES ("Movies=Movies; 4K Movies=Movies").
 See README.md.
-Needs Python 3.8+ and nothing else (PyYAML is used if it's installed, but isn't required).
+Needs Python 3.8+ and nothing else (PyYAML is used if it's installed, but isn't required). Linux, macOS, Windows
+(on Windows, aura-handoff.bat runs it; see README.md).
 """
-import argparse, configparser, datetime, fcntl, json, os, re, shutil, signal, sys, threading, time, urllib.request
+import argparse, configparser, datetime, json, os, pathlib, re, shutil, signal, sys, threading, time, urllib.request
+try:
+    import fcntl                                          # Linux, macOS
+except ImportError:                                       # Windows
+    fcntl = None
+    import msvcrt
 
 VERSION = "1.5.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -64,8 +70,42 @@ COLL_SKIP = re.compile(r"^collection-square$")                          # AURA s
 WEBHOOK_RE = re.compile(r"https://(?:discord|discordapp)\.com/api/webhooks/[^\s'\"]+")
 
 
+if hasattr(sys.stdout, "reconfigure"):                   # a title the console/log can't show must not stop the run
+    sys.stdout.reconfigure(errors="replace")
+
+
 def log(msg):
     print(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
+
+
+def relpath(path, start):
+    """relative path with / on every system: state.json and messages look the same on Windows"""
+    return os.path.relpath(path, start).replace(os.sep, "/")
+
+
+def db_uri(path):
+    """read-only SQLite URI for a file path (drive letters and spaces work on Windows too)"""
+    return pathlib.Path(path).resolve().as_uri() + "?mode=ro"
+
+
+def write_text(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def take_lock(path):
+    """an open, locked file, or None if another run holds the lock"""
+    f = open(path, "a+")
+    try:
+        if fcntl:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        return f
+    except OSError:
+        f.close()
+        return None
 
 
 # ---------------------------------------------------------------------------------------------- settings
@@ -213,7 +253,7 @@ def aura_created(s):
     if s.aura_collections != "delete" or not s.aura_db:
         return []
     import sqlite3
-    c = sqlite3.connect(f"file:{s.aura_db}?mode=ro", uri=True, timeout=10)
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
     try:
         if not c.execute("select 1 from sqlite_master where name = 'CreatedCollections'").fetchone():
             return []                                     # AURA before 1.1: never creates collections
@@ -589,7 +629,7 @@ def aura_plan(s, lib, tmdb):
     """per image type: the keys the saved set(s) give, "keep" or "remove"; None when AURA has no saved set.
     AURA.db: SavedItems = which set each image type of an item was saved from, ImageFiles = what a set holds."""
     import sqlite3
-    c = sqlite3.connect(f"file:{s.aura_db}?mode=ro", uri=True, timeout=10)
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
     try:
         rows = c.execute("select poster_set_id, " + ", ".join(LEFT_TYPES.values()) +
                          " from SavedItems where tmdb_id = ? and library_title = ?", (str(tmdb), lib)).fetchall()
@@ -672,7 +712,7 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run):
                 log(f"leftovers: {lib}/{folder} left as is, {len(missing)} image(s) of the saved set aren't there yet")
                 continue
             for path, stem, name in left:
-                show = os.path.relpath(path, s.assets)
+                show = relpath(path, s.assets)
                 if protected_by(prot, lib, asset_key(folder, name)):
                     continue
                 if dry_run:
@@ -745,7 +785,7 @@ def check(s):
     if s.aura_db:
         try:
             import sqlite3
-            c = sqlite3.connect(f"file:{s.aura_db}?mode=ro", uri=True, timeout=10)
+            c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
             n = c.execute("select count(*) from SavedItems").fetchone()[0]; c.close()
             line(True, f"AURA database: {s.aura_db} ({n} saved items): leftovers are removed")
         except Exception as e:
@@ -828,12 +868,14 @@ def main():
 def run(a):
     s = Settings(a.config or default_config(), bool(a.config))   # read every run: edits apply without a restart
     os.makedirs(s.data, exist_ok=True)
-    lock = open(os.path.join(s.data, ".lock"), "w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    lock = take_lock(os.path.join(s.data, ".lock"))
+    if lock is None:
         return                                            # the previous run is still busy
-    state = json.load(open(s.state)) if os.path.exists(s.state) else {}
+    if os.path.exists(s.state):
+        with open(s.state, encoding="utf-8") as f:
+            state = json.load(f)
+    else:
+        state = {}
     for k in ("done", "done_at", "protected"):
         state.setdefault(k, {})
     state.setdefault("reported", [])
@@ -896,10 +938,10 @@ def run(a):
         if root in seen:
             continue
         if root != s.staging and any(is_coll_file(f) for f in files):   # any other folder with collection-* images
-            work.append((COLL, root, os.path.basename(root), os.path.relpath(root, s.staging), True, None)); seen.add(root)
+            work.append((COLL, root, os.path.basename(root), relpath(root, s.staging), True, None)); seen.add(root)
             continue
         for f in sorted(files):
-            rel = os.path.relpath(os.path.join(root, f), s.staging)
+            rel = relpath(os.path.join(root, f), s.staging)
             if os.path.splitext(f)[1].lower() not in IMG_EXT or rel in state["reported"]:
                 continue
             try:
@@ -979,7 +1021,7 @@ def run(a):
                     key = asset_key(folder, name)
                     tdir, stem = target(s, libdir, folder, name)
                     dst = os.path.join(tdir, stem + ext)
-                    show = os.path.relpath(dst, s.assets)
+                    show = relpath(dst, s.assets)
                     olds = old_versions(tdir, stem)
                     if (tdir, stem) in taken:             # a newer staged image already set it this run
                         log(f"{'would skip' if a.dry_run else 'skipped'} {rel}: {show} comes from the newer {taken[(tdir, stem)]}")
@@ -1047,7 +1089,7 @@ def run(a):
         for r in state["waiting"]:
             log(f"still waiting for its collection: {r}")
         log("dry run: nothing changed")
-        open(heartbeat(s), "w").write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} (dry run)\n")
+        write_text(heartbeat(s), f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} (dry run)\n")
         return
     hold_text = f"{s.hold_hours:g} h" if s.hold_hours else "until placed"
     if copied or cleaned:
@@ -1123,9 +1165,10 @@ def run(a):
             return True                                   # can't tell: keep the folder
     clean_staging(s, state, is_library)
     tmp = s.state + ".tmp"
-    json.dump(state, open(tmp, "w"), indent=1)
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1)
     os.replace(tmp, s.state)
-    open(heartbeat(s), "w").write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n")
+    write_text(heartbeat(s), f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n")
 
 
 if __name__ == "__main__":

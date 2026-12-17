@@ -41,10 +41,10 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      - name: ZIP (script, settings example, README)
+      - name: ZIP (script, settings example, Windows launcher, README, changelog)
         run: |
           mkdir -p zip/aura-handoff
-          cp aura-kometa-handoff.py aura-handoff.ini.example README.md zip/aura-handoff/
+          cp aura-kometa-handoff.py aura-handoff.ini.example aura-handoff.bat README.md CHANGELOG.md zip/aura-handoff/
           (cd zip && zip -r ../aura-kometa-handoff.zip aura-handoff)
       - uses: softprops/action-gh-release@v2
         with:
