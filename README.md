@@ -6,17 +6,31 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
 (`ghcr.io/fa11en82/aura-kometa-handoff`), or as a plain Python script.
 
 - [Install](#install): [Docker](#docker-recommended), [without Docker](#without-docker), [Windows](#windows)
-- [Why I made it](#why-i-made-it)
+- [Quick start](#quick-start)
+- [How and why it was developed](#how-and-why-it-was-developed)
 - [How it works](#how-it-works)
 - [What you need](#what-you-need)
 - [Setup](#setup): [1. AURA](#1-set-up-aura-to-save-images), [2. the folders](#2-the-folders),
   [3. settings](#3-settings), [4. test](#4-test-it), [5. schedule](#5-how-often-it-runs)
+- [Commands](#commands): [options](#options), [one-off use](#one-off-use), [scheduled use](#scheduled-use),
+  [environment variables](#environment-variables), [everyday tasks](#everyday-tasks)
 - [Collections (new in AURA 1.1.0)](#collections-new-in-aura-110): [waiting for a collection](#waiting-for-a-collection),
   [collections AURA creates](#collections-aura-creates)
 - [Protecting your own artwork](#protecting-your-own-artwork)
 - [Should AURA also change Plex?](#should-aura-also-change-plex)
 - [Files it keeps](#files-it-keeps)
 - [Troubleshooting](#troubleshooting)
+
+## Quick start
+
+1. In AURA, turn on **Save images locally** with the [name templates below](#1-set-up-aura-to-save-images).
+2. Add the [container](#docker-recommended) to your compose file: AURA's save folder at `/aura-staging`, Kometa's
+   config folder at `/kometa`, a folder of its own at `/data`.
+3. `docker compose up -d aura-kometa-handoff`, then
+   `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check` until every line says `ok`.
+4. Pick artwork in AURA. Within 15 minutes it's in Kometa's asset folders; Kometa applies it on its next run.
+
+No Docker? The same script runs with plain Python on Linux, macOS and [Windows](#windows).
 
 ## Install
 
@@ -87,17 +101,51 @@ The script runs on Windows too (Plex, AURA and Kometa can be anywhere it can rea
      the window flashing up, open the task in Task Scheduler and choose *Run whether user is logged on or not*.
      Or leave a window open with `py -3 aura-kometa-handoff.py --loop`.
 
-## Why I made it
+## How and why it was developed
 
-AURA makes choosing MediUX artwork easy, but it applies the images to Plex directly. Kometa manages my posters
-from its asset folders, so on its next run it put my assets back over AURA's choices, and anything I picked in AURA
-had no copy in my assets (my artwork backup).
+### The problem
 
-AURA can also save the images to a folder. The catch is the names: Kometa finds an asset by the item's **folder
-name** in your media library (`Alien (1979).jpg`), and in my libraries about 1 in 4 folders differ from the Plex
-title (a different year, an edition, `{tmdb-…}` tags, punctuation). AURA's save names can't use the folder name.
-They can use the TMDb ID, so AURA saves by ID and this script does the translation. It runs every 15 minutes on
-my own server and has handed over several thousand images.
+[AURA](https://github.com/mediux-team/aura) makes choosing MediUX artwork easy: browse the sets, click, done. But
+AURA applies the images to Plex directly, and my posters are managed by **Kometa** from its asset folders. On its
+next run Kometa put my assets back over everything I had picked in AURA, and nothing I picked in AURA ended up in my
+assets, which are also my artwork backup.
+
+AURA can save the images to a folder as well. The catch is the file names. Kometa finds an asset by the item's
+**folder name** in your media library (`Alien (1979).jpg`), and in my libraries about 1 in 4 folders differ from the
+Plex title: a different year, an edition, `{tmdb-…}` tags, punctuation. AURA's name templates can't use the folder
+name, but they can use the **TMDb ID**. So AURA saves by ID, and this tool asks Plex which item has that ID and
+what its folder is called, and copies the image to the name Kometa looks for.
+
+### How it grew
+
+It started as a script on my own server and grew one real problem at a time. Each version fixed something that
+actually happened:
+
+| Version | What happened | What it does about it |
+|---|---|---|
+| 1.0 | Images picked in AURA never reached Kometa | Looks each TMDb ID up in Plex and copies the image under Kometa's name. A replaced asset is kept 14 days in `replaced/`, my own artwork can be protected (`protected.txt`), and a problem is posted to Discord once instead of every run |
+| 1.0 | `Alien (1979).jpg` and `Alien (1979).png` side by side: Kometa picked one at random | Other formats of the same asset are moved aside, so there is only ever one file per image |
+| 1.1 – 1.2 | AURA 1.1.0 started saving **collection** images, in folders named after the collection | Any folder with `collection-*` images is a collection; its name is matched to Kometa's collection asset or Plex collection. Titles that are numbers (`300`) are tried as names before TMDb IDs |
+| 1.3 | AURA's save folder kept growing: every image existed twice | Staging files are deleted as soon as they're handed off |
+| 1.3 | An item that got a new set kept images from the old set (old background, Season 3 the new set doesn't have) | Optional leftover cleanup from AURA's own database: what the new set doesn't cover goes to `replaced/` |
+| 1.4 | AURA started naming folders after a library's **root folder** (`movies-d`) instead of the library | A root folder's name counts as its library |
+| 1.4 | The same collection arrived twice (two root folders) and the older one could win | Newest wins |
+| 1.4 | Images AURA saved that could never be placed piled up in staging forever | Held 24 hours (`hold_hours`), then moved to `replaced/<date>/Unplaced/`, never just deleted |
+| 1.4 | A collection image arrived before Kometa had made the collection (Kometa skips collections below `minimum_items`) | It waits, with no time limit, and goes in once the collection exists |
+| 1.4 | AURA **created its own Plex collections** ("The Avengers Collection") next to Kometa's ("The Avengers"), and locked the movies' Collection field | Optional: those collections are ignored and deleted, and the field is unlocked again |
+| 1.5 | Running it meant a cron line on the host and `docker exec` into Kometa; it couldn't run on Windows at all | Its own Docker image with a schedule and healthcheck; settings as environment variables; Windows support with a `.bat` launcher |
+| 1.6 | Its Discord posts belonged in AURA's channel, not Kometa's | `discord_webhook = aura` reads AURA's own webhook |
+
+### What it's careful about
+
+- **Never loses an image.** Anything it replaces or gives up on is moved to `replaced/` and kept 14 days.
+- **Changes only what it's meant to.** It writes to Kometa's asset folders and its own folder. It reads AURA's
+  database read-only. It changes Plex only if you turn on [`aura_collections = delete`](#collections-aura-creates).
+- **Tells you once.** Each problem is posted to Discord one time, not every 15 minutes.
+- **Safe to run any time.** It remembers what it handed off, skips files AURA is still writing, and a second run
+  that starts while one is busy just exits. `--dry-run` shows everything it would do without doing it.
+
+On my server it has handed several thousand images over to Kometa since December 2026.
 
 ## How it works
 
@@ -280,6 +328,163 @@ the files are owned by the container's user, often root. Or run it with Python d
 ```
 Or keep it running with `python3 aura-kometa-handoff.py --loop` (uses `INTERVAL` from the environment).
 Kometa picks the images up on its next run.
+
+## Commands
+
+### Options
+
+| Option | What it does |
+|---|---|
+| *(none)* | one run, then exit. In the Docker image the default command is `--loop` instead |
+| `--check` | tests the settings, folders, Plex, AURA's database and Discord; changes nothing. Lines marked `FIX` say what to change |
+| `--dry-run` | a full run that only logs what it would do: no copies, no deletions, no Discord posts, nothing saved |
+| `--once` | one run, then exit (useful as the Docker command, which otherwise loops) |
+| `--loop` | keeps running: one run every `INTERVAL` (default 15 minutes). `--loop --dry-run` keeps dry-running |
+| `--health` | exit code 0 if a run finished within 2 × `INTERVAL` + 5 minutes, else 1 (the Docker healthcheck) |
+| `--config FILE` | settings file (default: `HANDOFF_CONFIG`, else `aura-handoff.ini` next to the script) |
+| `--version` | prints the version |
+| `--help` | lists the options |
+
+### One-off use
+
+**Docker, container running** (`docker exec` uses the container's own settings and user):
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check      # test the setup
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run    # what it would do now
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py              # run now, don't wait for the schedule
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --health     # when the last run finished
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --version
+docker logs aura-kometa-handoff --tail 50                                        # what it has done
+docker logs -f aura-kometa-handoff                                               # follow it live
+```
+
+**Docker, without a running container** (same volumes as in the compose file; `--once` so it exits):
+```
+docker run --rm -u 1000:1000 -v /srv/aura/staging:/aura-staging -v /srv/kometa/config:/kometa \
+  -v /srv/aura-kometa-handoff:/data ghcr.io/fa11en82/aura-kometa-handoff --check
+docker run --rm -u 1000:1000 -v /srv/aura/staging:/aura-staging -v /srv/kometa/config:/kometa \
+  -v /srv/aura-kometa-handoff:/data ghcr.io/fa11en82/aura-kometa-handoff --once
+```
+
+**Python on Linux or macOS** (from the folder with the script, or give its full path):
+```
+python3 aura-kometa-handoff.py --check
+python3 aura-kometa-handoff.py --dry-run
+python3 aura-kometa-handoff.py
+python3 aura-kometa-handoff.py --config /srv/aura-handoff/other.ini --dry-run
+HANDOFF_HOLD_HOURS=never python3 aura-kometa-handoff.py --dry-run   # try a setting without editing the ini
+```
+
+**Inside Kometa's container** (the ZIP unpacked into Kometa's config folder):
+```
+docker exec kometa python3 /config/aura-handoff/aura-kometa-handoff.py --check
+docker exec -u 1000:1000 kometa python3 /config/aura-handoff/aura-kometa-handoff.py
+```
+
+**Windows** (Command Prompt in the unzipped folder):
+```
+aura-handoff.bat --check
+aura-handoff.bat --dry-run
+aura-handoff.bat                       :: one run, output added to aura-handoff.log
+py -3 aura-kometa-handoff.py --check   :: the same without the .bat
+type aura-handoff.log                  :: what it has done
+```
+
+### Scheduled use
+
+**Docker** schedules itself: one run when the container starts, then every `INTERVAL`.
+```yaml
+    environment:
+      - INTERVAL=15m           # 90s, 15m, 1h… (at least 1 minute)
+    # command: ["--loop", "--dry-run"]    # try it out first: dry runs on the schedule
+```
+```
+docker compose up -d aura-kometa-handoff              # start (or apply compose changes)
+docker compose restart aura-kometa-handoff            # restart (settings in the ini apply without this)
+docker compose stop aura-kometa-handoff               # pause the schedule
+docker compose pull aura-kometa-handoff && docker compose up -d aura-kometa-handoff   # update
+docker inspect --format '{{.State.Health.Status}}' aura-kometa-handoff                 # healthy / unhealthy
+```
+Watchtower or similar can keep it updated: `latest` follows every release, `1.6` only bug fixes of 1.6.
+
+**cron on Linux or macOS** (`crontab -e`):
+```
+# Python on the host
+*/15 * * * * python3 /srv/aura-handoff/aura-kometa-handoff.py >> /srv/aura-handoff/aura-handoff.log 2>&1
+# or inside Kometa's container (-u: the owner of your asset folder, see ls -ln)
+*/15 * * * * docker exec -u 1000:1000 kometa python3 /config/aura-handoff/aura-kometa-handoff.py >> /srv/kometa/config/aura-handoff/aura-handoff.log 2>&1
+```
+Remove the line again with `crontab -e` to stop it.
+
+**systemd** (Linux, instead of cron), as your user: `~/.config/systemd/user/aura-handoff.service`
+```ini
+[Unit]
+Description=AURA -> Kometa hand-off
+
+[Service]
+ExecStart=/usr/bin/python3 /srv/aura-handoff/aura-kometa-handoff.py --loop
+Environment=INTERVAL=15m
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+```
+systemctl --user daemon-reload
+systemctl --user enable --now aura-handoff     # start now and at every boot (loginctl enable-linger $USER: also when logged out)
+journalctl --user -u aura-handoff -f           # its log
+systemctl --user disable --now aura-handoff    # stop it
+```
+
+**Windows Task Scheduler** (Command Prompt):
+```
+schtasks /Create /TN "AURA hand-off" /SC MINUTE /MO 15 /TR "\"C:\AURA\aura-handoff\aura-handoff.bat\""
+schtasks /Run /TN "AURA hand-off"                  :: run it now
+schtasks /Query /TN "AURA hand-off" /V /FO LIST    :: last and next run
+schtasks /Change /TN "AURA hand-off" /DISABLE      :: pause (/ENABLE to resume)
+schtasks /Delete /TN "AURA hand-off" /F            :: remove it
+```
+To stop a window flashing up every 15 minutes, open the task in Task Scheduler and choose *Run whether user is
+logged on or not*.
+
+**Any system, kept running in a window:** `python3 aura-kometa-handoff.py --loop` (Windows: `py -3 aura-kometa-handoff.py --loop`). Ctrl+C stops it.
+
+### Environment variables
+
+Every setting can be an environment variable; it wins over `aura-handoff.ini`. Empty = not set.
+
+| Variable | Setting | Docker default |
+|---|---|---|
+| `INTERVAL` or `HANDOFF_INTERVAL` | time between runs with `--loop` | `15` (minutes) |
+| `HANDOFF_CONFIG` | path of the settings file | `/data/aura-handoff.ini` |
+| `HANDOFF_STAGING` | `[paths] staging` | `/aura-staging` |
+| `HANDOFF_ASSETS` | `[paths] assets` | `/kometa/assets` |
+| `HANDOFF_KOMETA_CONFIG` | `[paths] kometa_config` | `/kometa/config.yml` |
+| `HANDOFF_DATA` | `[paths] data` | `/data` |
+| `HANDOFF_AURA_DB` | `[paths] aura_db` | *(off)* |
+| `HANDOFF_PLEX_URL`, `HANDOFF_PLEX_TOKEN` | `[plex] url`, `token` | from Kometa's config |
+| `HANDOFF_LAYOUT` | `[options] layout` | `flat` |
+| `HANDOFF_KEEP_REPLACED_DAYS` | `[options] keep_replaced_days` | `14` |
+| `HANDOFF_STAGING_DAYS` | `[options] staging_days` | `0` |
+| `HANDOFF_HOLD_HOURS` | `[options] hold_hours` | `24` |
+| `HANDOFF_DISCORD_WEBHOOK` | `[options] discord_webhook` | `kometa` |
+| `HANDOFF_COLLECTIONS` | `[options] collections` | `Collections` |
+| `HANDOFF_AURA_COLLECTIONS` | `[options] aura_collections` | `keep` |
+| `HANDOFF_LIBRARIES` | `[libraries]`, as `Movies=Movies; 4K Movies=Movies` | *(every library)* |
+| `TZ` | time zone of the log | `UTC` |
+
+### Everyday tasks
+
+| To… | Do this |
+|---|---|
+| use AURA's image after all, for a protected item | remove its line from `protected.txt`; it's applied on the next run if it's still in staging |
+| keep your own poster | add `<Library>/<folder name>` (or `Collections/<name>`) to `protected.txt` |
+| undo a replacement | copy the file from `replaced/<date>/<library>/` back under its original name (without ` [date time]`) |
+| get an image back that was moved out | it's in `replaced/<date>/Unplaced/`, named after its staging path |
+| drop an image that's waiting for its collection | delete it from AURA's staging folder |
+| check everything again from scratch | stop it, delete `state.json`, start it (identical files aren't copied twice; reported problems are posted again) |
+| see what it remembers | `python3 -m json.tool state.json` in its data folder |
+| see what it did | `docker logs aura-kometa-handoff`, `aura-handoff.log`, or the Discord channel |
 
 ## Collections (new in AURA 1.1.0)
 
