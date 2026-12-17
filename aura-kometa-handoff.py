@@ -657,6 +657,17 @@ class Episodes:
                     p = c[0] if len(c) == 1 else None
             if p and p["s"] is not None and p["e"] is not None:
                 out[se] = (p["s"], p["e"])
+        # an episode not found (different air date) between two found neighbours of the same TMDb season that sit
+        # in one Plex season with exactly one number free between them: that number
+        have, taken = {(p["s"], p["e"]) for p in peps}, set(out.values())
+        for (a, b) in sorted(self.tmdb_eps(tid)):
+            if (a, b) in out or a == 0:
+                continue
+            lo, hi = out.get((a, b - 1)), out.get((a, b + 1))
+            if lo and hi and lo[0] == hi[0] and hi[1] - lo[1] == 2:
+                mid = (lo[0], lo[1] + 1)
+                if mid in have and mid not in taken:
+                    out[(a, b)] = mid; taken.add(mid)
         return out
 
 
