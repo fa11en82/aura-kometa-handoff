@@ -36,10 +36,22 @@ No Docker? The same script runs with plain Python on Linux, macOS and [Windows](
 
 ### Docker (recommended)
 
+The image is published to two registries. They hold the same image: every release goes to both, with the same
+tags and digest, so pick either one.
+
+| Registry | Image |
+|---|---|
+| GitHub Container Registry | `ghcr.io/fa11en82/aura-kometa-handoff` |
+| Docker Hub | `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
+
+Docker Hub is the one NAS apps such as Synology Container Manager, Unraid's Apps tab or Portainer search. It limits
+anonymous pulls per IP address, which a container that updates daily won't reach. GHCR has no such limit for public
+images.
+
 ```yaml
 services:
   aura-kometa-handoff:
-    image: ghcr.io/fa11en82/aura-kometa-handoff:latest
+    image: ghcr.io/fa11en82/aura-kometa-handoff:latest   # or Docker Hub: fa11en82/aura-kometa-handoff:latest
     container_name: aura-kometa-handoff
     restart: unless-stopped
     user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)
@@ -55,7 +67,7 @@ Use your own folders on the left. With Kometa's usual layout (`config.yml` and `
 all the setup it needs; [step 1](#1-set-up-aura-to-save-images) sets up AURA. A fuller example with the optional
 settings is in [docker-compose.example.yml](docker-compose.example.yml). Logs: `docker logs aura-kometa-handoff`.
 The container is marked unhealthy if no run has finished for two intervals. Images: `linux/amd64` and `linux/arm64`;
-tags `latest`, `1.6`, `1.6.0`. The same image is on Docker Hub as `fa11en82/aura-kometa-handoff`.
+tags `latest`, `1.6`, `1.6.0` on both registries.
 
 ### Without Docker
 
