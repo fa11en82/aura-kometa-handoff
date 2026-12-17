@@ -1,8 +1,11 @@
-# On a v* tag: the image to GHCR and Docker Hub (amd64, arm64) and the ZIP on a GitHub release.
-# Docker Hub needs, under Settings > Secrets and variables > Actions:
+# On a v* tag: one build of the image (amd64, arm64) pushed to GHCR and Docker Hub together, then the ZIP on a
+# GitHub release. Every image on GHCR is also on Docker Hub, with the same tags and digest:
+#   - no DOCKERHUB_TOKEN secret, or a login that fails, stops the release before anything is pushed
+#   - one build-push step pushes both registries, so a push error fails the release (re-run it)
+#   - the last image step checks that both registries serve the same digest for every tag
+# Needs, under Settings > Secrets and variables > Actions:
 #   secret   DOCKERHUB_TOKEN     a Docker Hub personal access token with Read & Write access
 #   variable DOCKERHUB_USERNAME  optional; defaults to the GitHub account name
-# Without the secret, Docker Hub is skipped (GHCR and the ZIP still go out); add it and re-run the release.
 name: release
 on:
   push:
@@ -11,6 +14,7 @@ on:
 env:
   DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
   HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+  IMAGE: aura-kometa-handoff
 
 permissions:
   contents: write     # the GitHub release with the ZIP
@@ -27,6 +31,10 @@ jobs:
           v=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' aura-kometa-handoff.py)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION = $v"; exit 1; }
 
+      - name: Docker Hub token is set
+        run: |
+          [ "$HAS_DOCKERHUB" = true ] || { echo "::error::No DOCKERHUB_TOKEN secret: add it (Settings > Secrets and variables > Actions) and re-run. Nothing was pushed."; exit 1; }
+
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -35,19 +43,15 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/login-action@v3
-        if: env.HAS_DOCKERHUB == 'true'
         with:
           username: ${{ env.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Docker Hub skipped (no DOCKERHUB_TOKEN secret)
-        if: env.HAS_DOCKERHUB != 'true'
-        run: echo "::warning::No DOCKERHUB_TOKEN secret, so the image goes to GHCR only. Add the secret and re-run this release."
       - id: meta
         uses: docker/metadata-action@v5
         with:
           images: |
-            ghcr.io/${{ github.repository }}
-            ${{ env.HAS_DOCKERHUB == 'true' && format('docker.io/{0}/aura-kometa-handoff', env.DOCKERHUB_USER) || '' }}
+            ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE }}
+            docker.io/${{ env.DOCKERHUB_USER }}/${{ env.IMAGE }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -60,6 +64,20 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+      - name: GHCR and Docker Hub serve the same image
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          minor=${VERSION%.*}
+          fail=0
+          for tag in "$VERSION" "$minor" latest; do
+            g=$(docker buildx imagetools inspect "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE:$tag" --format '{{json .Manifest.Digest}}')
+            d=$(docker buildx imagetools inspect "docker.io/${DOCKERHUB_USER,,}/$IMAGE:$tag" --format '{{json .Manifest.Digest}}')
+            echo "$tag  ghcr $g  docker.io $d"
+            [ -n "$g" ] && [ "$g" = "$d" ] || { echo "::error::$tag differs between GHCR and Docker Hub"; fail=1; }
+          done
+          exit $fail
+
       - name: ZIP (script, settings example, Windows launcher, README, changelog)
         run: |
           mkdir -p zip/aura-handoff
@@ -69,4 +87,4 @@ jobs:
         with:
           files: aura-kometa-handoff.zip
           generate_release_notes: true
-          overwrite_files: true          # a re-run (e.g. after adding DOCKERHUB_TOKEN) replaces the ZIP
+          overwrite_files: true          # a re-run replaces the ZIP
