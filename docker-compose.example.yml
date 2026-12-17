@@ -1,0 +1,19 @@
+services:
+  aura-kometa-handoff:
+    image: ghcr.io/fa11en82/aura-kometa-handoff:latest
+    container_name: aura-kometa-handoff
+    restart: unless-stopped
+    user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)
+    environment:
+      - TZ=Etc/UTC                            # your time zone, for the log
+      - INTERVAL=15m                          # how often it runs
+      # Optional, instead of an aura-handoff.ini in /data:
+      # - HANDOFF_AURA_DB=/aura-config/AURA.db   # leftovers + AURA-made collections
+      # - HANDOFF_AURA_COLLECTIONS=delete
+      # - HANDOFF_LAYOUT=folders                # if Kometa uses asset_folders: true
+      # - HANDOFF_LIBRARIES=Movies=Movies; TV Shows=TV Shows
+    volumes:
+      - /srv/aura/staging:/aura-staging         # AURA's "Save images locally" folder
+      - /srv/kometa/config:/kometa              # Kometa's config folder: config.yml and assets/
+      - /srv/aura-kometa-handoff:/data          # its own files (state, protected.txt, replaced/)
+      # - /srv/aura/config:/aura-config         # AURA's config folder, only for HANDOFF_AURA_DB

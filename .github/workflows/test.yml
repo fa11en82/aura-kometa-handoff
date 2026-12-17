@@ -1,0 +1,30 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.8", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Compiles and starts
+        run: |
+          python -m py_compile aura-kometa-handoff.py
+          python aura-kometa-handoff.py --version
+          python aura-kometa-handoff.py --help > /dev/null
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image builds and runs
+        run: |
+          docker build -t aura-kometa-handoff:ci .
+          docker run --rm aura-kometa-handoff:ci --version

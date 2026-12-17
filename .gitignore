@@ -1,0 +1,8 @@
+__pycache__/
+aura-handoff.ini
+state.json
+protected.txt
+replaced/
+.lock
+.last-run
+*.log

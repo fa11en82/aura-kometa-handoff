@@ -1,0 +1,55 @@
+# aura-kometa-handoff settings. Copy this file to aura-handoff.ini next to the script and change what differs.
+# Every line is optional: the values shown are the defaults. Paths are as the script sees them
+# (inside the container if you run it in one).
+
+[paths]
+# Where AURA saves images: the folder you set as AURA's "Save images locally" path
+staging = /aura-staging
+# Kometa's asset folder: the asset_directory in Kometa's config.yml
+assets = /config/assets
+# Kometa's config.yml: the Plex url/token and a Discord webhook are read from it
+kometa_config = /config/config.yml
+# Where the hand-off keeps its own files: state.json, protected.txt, replaced/ (default: next to the script)
+# data = /config/aura-handoff
+# AURA's database (AURA.db in AURA's config folder), read-only. When set, an item's old images that its new
+# AURA set doesn't cover are moved to replaced/ (see README.md, "Leftovers from an older set"). Empty = off.
+# aura_db = /aura-config/AURA.db
+
+[plex]
+# Only needed if Kometa's config.yml isn't readable from here, or you want different values
+# url = http://192.0.2.10:32400
+# token = your-plex-token
+
+[options]
+# flat    = Kometa's asset_folders: false  ->  Alien (1979).jpg, Alien (1979)_background.jpg
+# folders = Kometa's asset_folders: true   ->  Alien (1979)/poster.jpg, Alien (1979)/background.jpg
+layout = flat
+# Days to keep the assets it replaced (in <data>/replaced/<date>/)
+keep_replaced_days = 14
+# Days to keep an image in AURA's staging folder after it was handed off
+# (0 = delete it in the same run, never = keep it)
+staging_days = 0
+# Discord: "kometa" = the first Discord webhook in Kometa's run_end / error / changes webhooks,
+# a https://discord.com/api/webhooks/... URL, or "none"
+discord_webhook = kometa
+# Hours an image that can't be placed (not in Plex, unexpected name, in no library folder) stays in staging
+# before it's moved to <data>/replaced/<date>/Unplaced/ ("never" = keep retrying). Collection images waiting for
+# their collection to exist have no limit.
+hold_hours = 24
+# Plex collections AURA creates itself (when you save a collection set and no Plex collection has TMDb's name):
+# keep = leave them; delete = ignore and delete them, so only Kometa's count, and unlock their items' Collection
+# field. Needs [paths] aura_db. See README.md, "Collections AURA creates".
+aura_collections = keep
+# Collections (AURA 1.1.0 or later saves collection images; see README.md).
+# Folder under assets for collection posters/backgrounds; it must be in Kometa's asset_directory list.
+# "." = the assets folder itself.
+collections = Collections
+
+[libraries]
+# <Plex library name> = <folder under assets>. Leave this section empty to hand off every library that AURA
+# saves, each into the asset subfolder of the same name.
+# A staging folder named after one of a library's root folders (AURA's {{LibraryFolderName}}) counts as that library. List libraries here when the names differ, or to
+# hand off only some. An empty value means the assets folder itself (one folder for all libraries).
+# Movies = Movies
+# TV Shows = TV Shows
+# Anime = Anime
