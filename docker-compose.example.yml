@@ -10,6 +10,7 @@ services:
       # Optional, instead of an aura-handoff.ini in /data:
       # - HANDOFF_AURA_DB=/aura-config/AURA.db   # leftovers + AURA-made collections
       # - HANDOFF_AURA_COLLECTIONS=delete
+      # - HANDOFF_DISCORD_WEBHOOK=aura          # post to AURA's own Discord channel (needs HANDOFF_AURA_DB)
       # - HANDOFF_LAYOUT=folders                # if Kometa uses asset_folders: true
       # - HANDOFF_LIBRARIES=Movies=Movies; TV Shows=TV Shows
     volumes:

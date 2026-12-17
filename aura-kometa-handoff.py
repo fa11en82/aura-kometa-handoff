@@ -59,7 +59,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|Season\d{2,}|S\d{2,}E\d{2,})$")
@@ -213,12 +213,44 @@ class Settings:
             sys.exit("no Plex url/token: set them in [plex] or point kometa_config at Kometa's config.yml")
         return url.rstrip("/"), tok
 
-    def discord(self):
+    def aura_webhook(self):
+        """the Discord webhook AURA itself posts to (AURA Settings → Notifications), read-only from AURA.db; "" if
+        aura_db isn't set or AURA has no enabled Discord notification"""
+        if not self.aura_db:
+            return ""
+        try:
+            import sqlite3
+            c = sqlite3.connect(db_uri(self.aura_db), uri=True, timeout=10)
+            try:
+                row = c.execute("select value from Config where key = 'Notifications.Providers'").fetchone()
+            finally:
+                c.close()
+            for prov in json.loads(row[0]) if row else []:
+                url = ((prov.get("Discord") or {}).get("Webhook") or "").strip()
+                if prov.get("Enabled") and WEBHOOK_RE.fullmatch(url):
+                    return url
+        except Exception as e:
+            log(f"couldn't read AURA's Discord webhook ({type(e).__name__}: {e}); using Kometa's")
+        return ""
+
+    def discord_source(self):
+        """(webhook, where it came from)"""
         w = self.webhook
         if w.lower() in ("", "none", "off", "no"):
-            return ""
+            return "", "off"
+        if w.lower() == "aura":
+            url = self.aura_webhook()
+            if url:
+                return url, "AURA's Discord notification"
+            return self.kometa_webhook(), "Kometa's config (AURA has no Discord notification, or aura_db isn't set)"
         if w.lower() != "kometa":
-            return w
+            return w, "discord_webhook"
+        return self.kometa_webhook(), "Kometa's config"
+
+    def discord(self):
+        return self.discord_source()[0]
+
+    def kometa_webhook(self):
         k = self.kometa()
         if isinstance(k, dict):
             hooks = k.get("webhooks") or {}
@@ -797,8 +829,10 @@ def check(s):
     if s.aura_collections == "delete":
         line(bool(s.aura_db), "aura_collections = delete: Plex collections AURA creates are deleted"
              if s.aura_db else "aura_collections = delete needs [paths] aura_db")
-    hook = s.discord()
-    print(f"  ..    Discord: {'posts to ' + hook[:45] + '…' if hook else 'off (no webhook found or set)'}")
+    hook, where = s.discord_source()
+    if s.webhook.lower() == "aura" and not s.aura_db:
+        line(False, "discord_webhook = aura needs [paths] aura_db")
+    print(f"  ..    Discord: {'posts to ' + hook[:45] + '… (from ' + where + ')' if hook else 'off (no webhook found or set)'}")
     print("all good: run it with --dry-run next" if ok else "fix the lines marked FIX, then run --check again")
     return 0 if ok else 1
 

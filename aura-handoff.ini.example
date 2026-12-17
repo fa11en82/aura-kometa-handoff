@@ -38,7 +38,8 @@ keep_replaced_days = 14
 # (0 = delete it in the same run, never = keep it)
 staging_days = 0
 # Discord: "kometa" = the first Discord webhook in Kometa's run_end / error / changes webhooks,
-# a https://discord.com/api/webhooks/... URL, or "none"
+# "aura" = the webhook of AURA's own Discord notification (AURA Settings -> Notifications; needs [paths] aura_db,
+# read on every run, Kometa's if AURA has none), a https://discord.com/api/webhooks/... URL, or "none"
 discord_webhook = kometa
 # Hours an image that can't be placed (not in Plex, unexpected name, in no library folder) stays in staging
 # before it's moved to <data>/replaced/<date>/Unplaced/ ("never" = keep retrying). Collection images waiting for
