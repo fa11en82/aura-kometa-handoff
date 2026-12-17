@@ -70,6 +70,18 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
 ALIAS = {"backdrop": "background", "clearlogo": "logo", "square_art": "square", "squareArt": "square"}   # staged -> Kometa
+
+
+def norm_name(name):
+    """a staged file name (no extension) in Kometa's spelling: aliases, and AURA's default season background names
+    (season1-backdrop, season-specials-backdrop) and unpadded season names (season1, Season1)"""
+    name = ALIAS.get(name, name)
+    if re.fullmatch(r"(?i)season[-_ ]?specials?[-_]backdrop", name):
+        return "Season00_background"
+    m = re.fullmatch(r"(?i)season[-_ ]?(\d+)([-_](?:backdrop|background))?", name)
+    if m:
+        return f"Season{int(m.group(1)):02d}" + ("_background" if m.group(2) else "")
+    return name
 THUMB = re.compile(r"^thumb$")       # AURA saves it; Kometa has no thumb asset: left in staging to age out
 COLL = "Collections"   # staging folder name for collections, and how protected.txt / messages name them
 COLL_NAME = re.compile(r"^(collection-)?(poster|backdrop|background|logo|square)$")
@@ -1351,6 +1363,43 @@ def fix_episodes(s, dry_run):
     return 0
 
 # ------------------------------------------------------------------------------------------------ check
+def aura_template_check(s):
+    """[(ok?, text)] for AURA's save-locally name templates: does each file name come out as one the hand-off places?"""
+    try:
+        import sqlite3
+        c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+        rows = c.execute("select key, value from Config where key like 'Images.SaveImagesLocally.NameTemplates.%'").fetchall()
+        c.close()
+    except Exception:
+        return []
+    out, bad = [], []
+    vals = {"SeasonNumber": "01", "EpisodeNumber": "01", "TMDBID": "1", "Title": "x", "Year": "2000", "LibraryTitle": "x",
+            "LibraryID": "1", "LibraryFolderName": "x", "FolderName": "x", "Edition": "", "EpisodeFileName": "x"}
+    for k, v in rows:
+        kind = k.rsplit(".", 1)[-1]
+        try:
+            t = json.loads(v)
+        except ValueError:
+            t = v
+        if not t:
+            continue
+        name = re.sub(r"\{\{(\w+)\}\}", lambda m: vals.get(m.group(1), "x"), str(t)).rstrip("/").split("/")[-1]
+        if kind.startswith("Collection"):
+            good = bool(COLL_NAME.match(name))
+        elif kind == "Titlecard" and "{{EpisodeFileName}}" in str(t):
+            good = False
+        else:
+            n = norm_name(name)
+            good = bool(NAME.match(n) or THUMB.match(n))
+        if not good:
+            bad.append(f"{kind} = {t}")
+    if bad:
+        out.append((False, "AURA name templates the hand-off can't read (see the README's AURA settings): " + "; ".join(bad)))
+    elif rows:
+        out.append((True, f"AURA name templates: all {len(rows)} give names the hand-off places"))
+    return out
+
+
 def check(s):
     ok = True
     def line(good, text):
@@ -1402,6 +1451,9 @@ def check(s):
             line(False, f"AURA database {s.aura_db}: {type(e).__name__}: {e}")
     else:
         print("  ..    leftovers: off (set [paths] aura_db to remove old images a new set doesn't cover)")
+    if s.aura_db:
+        for good, text in aura_template_check(s):
+            line(good, text)
     print(f"  ..    images it can't place: kept in staging {f'{s.hold_hours:g} h, then moved to replaced/' if s.hold_hours else 'until placed'}"
           " (hold_hours); collection images waiting for their collection: no limit")
     if s.aura_collections == "delete":
@@ -1605,7 +1657,7 @@ def run(a):
             log(f"episode matching off this run ({type(e).__name__}: {e})")
     groups = {}                                           # staging dir -> (library, key, {card: staged name})
     for _, reld, fn, lib, d, key, is_coll, clib in items:
-        nm = os.path.splitext(fn)[0]
+        nm = norm_name(os.path.splitext(fn)[0])
         c = card(nm)
         if not is_coll and c and os.path.splitext(fn)[1].lower() in IMG_EXT:
             groups.setdefault(d, (lib, key, reld, {}))[3][c] = nm
@@ -1694,7 +1746,7 @@ def run(a):
                             state["done_at"].setdefault(rel, time.time())
                         log(f"{'would leave' if a.dry_run else 'left'} {rel} in staging: Kometa has no thumb asset")
                         continue
-                    name = ALIAS.get(name, name)
+                    name = norm_name(name)
                     if not NAME.match(name):
                         if rel not in state["reported"]:
                             skipped.append(rel)

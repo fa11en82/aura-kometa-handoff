@@ -2,6 +2,7 @@
 
 ## 1.7.0 (2026-12-17)
 
+- AURA's default season background names (`season1-backdrop`, `season-specials-backdrop`) are accepted; `--check` flags AURA name templates the hand-off can't read.
 - **Images AURA skips** (`fetch_skipped`, on): AURA saves a title card only when Plex has an episode with that number, so shows Plex splits differently (anime) lost cards. The hand-off fetches them from MediUX under their TMDb numbers; Auto Download sets are rechecked when Plex adds episodes.
 - Episode matching fills a single unmatched episode between two matched neighbours (an air date off by a week).
 - **Special cases (episode matching):** before copying season and episode images, the hand-off checks where each one
