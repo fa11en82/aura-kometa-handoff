@@ -69,7 +69,7 @@ Use your own folders on the left. With Kometa's usual layout (`config.yml` and `
 all the setup it needs; [step 1](#1-set-up-aura-to-save-images) sets up AURA. A fuller example with the optional
 settings is in [docker-compose.example.yml](docker-compose.example.yml). Logs: `docker logs aura-kometa-handoff`.
 The container is marked unhealthy if no run has finished for two intervals. Images: `linux/amd64` and `linux/arm64`;
-tags `latest`, `1.6`, `1.6.0` on both registries.
+tags `latest`, `1.7`, `1.7.1` on both registries.
 
 ### Without Docker
 
@@ -454,7 +454,7 @@ docker compose stop aura-kometa-handoff               # pause the schedule
 docker compose pull aura-kometa-handoff && docker compose up -d aura-kometa-handoff   # update
 docker inspect --format '{{.State.Health.Status}}' aura-kometa-handoff                 # healthy / unhealthy
 ```
-Watchtower or similar can keep it updated: `latest` follows every release, `1.6` only bug fixes of 1.6.
+Watchtower or similar can keep it updated: `latest` follows every release, `1.7` only bug fixes of 1.7.
 
 **cron on Linux or macOS** (`crontab -e`):
 ```

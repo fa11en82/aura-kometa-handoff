@@ -41,7 +41,7 @@ docker logs aura-kometa-handoff
 
 ## Tags
 
-`latest` (every release), `1.6`-style (bug fixes of that version), `1.6.0`-style (exact). `linux/amd64` and `linux/arm64`. The same
+`latest` (every release), `1.7`-style (bug fixes of that version), `1.7.1`-style (exact). `linux/amd64` and `linux/arm64`. The same
 image, with the same tags and digest, is on GHCR as `ghcr.io/fa11en82/aura-kometa-handoff`.
 
 Not using Docker? A ZIP for Linux, macOS and Windows is on the
