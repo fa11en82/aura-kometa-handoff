@@ -39,6 +39,12 @@ deleted, so only Kometa's count; the movies' Collection field is left unlocked. 
 Library folders: a staging top folder is a Plex library by its name, or by the name of one of the library's root
 folders (AURA's {{LibraryFolderName}}, e.g. "movies-4k" for /data/movies-4k in "4K Movies").
 
+Item folders (1.7.0): <TMDb ID>, the item's media folder name (AURA's {{FolderName}}), or <TMDb ID>-<edition>.
+Image names: poster, background, logo, square, SeasonNN, SeasonNN_background, SNNENN (thumb is left alone).
+Special cases (1.7.0, needs a TMDb API key): season/episode images whose numbering doesn't match the library's
+(DVD/TVDB order, specials that are regular episodes) wait in staging until a line in episodes.txt says how they go;
+--fix-episodes re-sorts ones an older version already placed. See README.md.
+
     python3 aura-kometa-handoff.py --check       # test the settings, Plex and the folders; changes nothing
     python3 aura-kometa-handoff.py --dry-run     # show what it would do; changes nothing, posts nothing
     python3 aura-kometa-handoff.py               # do it once (run it every 15 minutes)
@@ -59,14 +65,17 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
-NAME = re.compile(r"^(poster|background|Season\d{2,}|S\d{2,}E\d{2,})$")
+NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
+ALIAS = {"backdrop": "background", "clearlogo": "logo", "square_art": "square", "squareArt": "square"}   # staged -> Kometa
+THUMB = re.compile(r"^thumb$")       # AURA saves it; Kometa has no thumb asset: left in staging to age out
 COLL = "Collections"   # staging folder name for collections, and how protected.txt / messages name them
-COLL_NAME = re.compile(r"^(collection-poster|collection-backdrop|collection-background|poster|background|backdrop)$")
-COLL_FILE = re.compile(r"^collection-(poster|backdrop|background)$")   # marks a collection image anywhere
-COLL_SKIP = re.compile(r"^collection-square$")                          # AURA saves it; Kometa doesn't use it
+COLL_NAME = re.compile(r"^(collection-)?(poster|backdrop|background|logo|square)$")
+COLL_FILE = re.compile(r"^collection-(poster|backdrop|background|logo|square)$")   # marks a collection image anywhere
+COLL_SKIP = re.compile(r"^$")                                           # (1.7.0: Kometa uses collection square art too)
+ORDER_WORDS = re.compile(r"\b(dvd|absolute|tvdb|anidb|production|chronological|alternate order|alt order)\b", re.I)
 WEBHOOK_RE = re.compile(r"https://(?:discord|discordapp)\.com/api/webhooks/[^\s'\"]+")
 
 
@@ -110,8 +119,8 @@ def take_lock(path):
 
 # ---------------------------------------------------------------------------------------------- settings
 def env_name(section, key):
-    """environment variable for a setting: HANDOFF_<KEY>, HANDOFF_PLEX_<KEY> for [plex]"""
-    return f"HANDOFF_{'PLEX_' if section == 'plex' else ''}{key.upper()}"
+    """environment variable for a setting: HANDOFF_<KEY>, HANDOFF_PLEX_<KEY> for [plex], HANDOFF_TMDB_<KEY> for [tmdb]"""
+    return f"HANDOFF_{section.upper() + '_' if section in ('plex', 'tmdb') else ''}{key.upper()}"
 
 
 def default_config():
@@ -162,6 +171,10 @@ class Settings:
                     self.libraries[k.strip()] = v.strip()
         self.state = os.path.join(self.data, "state.json")
         self.protected = os.path.join(self.data, "protected.txt")
+        self.episodes = os.path.join(self.data, "episodes.txt")
+        self.tmdb_key_setting = g("tmdb", "apikey") or os.environ.get("HANDOFF_TMDB_APIKEY", "").strip()
+        em = g("options", "episode_matching", "on").lower()
+        self.episode_matching = em not in ("off", "no", "false", "0")
         self.replaced = os.path.join(self.data, "replaced")
         self._kometa = None
 
@@ -205,6 +218,10 @@ class Settings:
         if m:
             v = os.environ.get(f"KOMETA_{m.group(1).upper()}", "")
         return v
+
+    def tmdb_key(self):
+        """TMDb API key: [tmdb] apikey / HANDOFF_TMDB_APIKEY, else Kometa's tmdb apikey"""
+        return self.tmdb_key_setting or self.kometa_value("tmdb", "apikey")
 
     def plex(self):
         url = self.plex_url or self.kometa_value("plex", "url")
@@ -320,30 +337,84 @@ class Folders:
     def _load(self, lib):
         if lib in self.ids:
             return
-        ids, sec = {}, self.sections_by_title().get(lib)
+        ids, sec, every = {}, self.sections_by_title().get(lib), []
         if sec:
             for it in self.plex.get(f"/library/sections/{sec['key']}/all?includeGuids=1").get("Metadata", []):
+                every.append(it)
                 for g in it.get("Guid", []):
                     if g["id"].startswith("tmdb://"):
                         ids.setdefault(g["id"][7:], []).append(it)
         self.ids[lib] = ids
+        self.every = getattr(self, "every", {})
+        self.every[lib] = every
 
-    def get(self, lib, tmdb):
-        """folder names (several if the same movie is in the library twice, e.g. two editions)"""
-        key = (lib, tmdb)
-        if key in self.cache:
-            return self.cache[key]
-        self._load(lib)
-        out = []
-        for it in self.ids[lib].get(tmdb, []):
+    def folder_names(self, it):
+        """media folder name(s) of one Plex item"""
+        rk = it["ratingKey"]
+        if rk not in self.cache:
+            out = []
             if it["type"] == "movie":
                 for media in it.get("Media", []):
                     for part in media.get("Part", []):
                         out.append(part["file"].replace("\\", "/").split("/")[-2])
             else:
-                for loc in self.plex.get(f"/library/metadata/{it['ratingKey']}")["Metadata"][0].get("Location", []):
+                for loc in self.plex.get(f"/library/metadata/{rk}")["Metadata"][0].get("Location", []):
                     out.append(loc["path"].replace("\\", "/").rstrip("/").split("/")[-1])
-        self.cache[key] = out = sorted(set(out))
+            self.cache[rk] = sorted(set(out))
+        return self.cache[rk]
+
+    def items(self, lib, tmdb):
+        self._load(lib)
+        return self.ids[lib].get(tmdb, [])
+
+    def get(self, lib, tmdb, edition=None):
+        """folder names (several if the same movie is in the library twice, e.g. two editions). edition: None = every
+        item; "" = only items without an edition; a name = only that edition (compared loosely)"""
+        its = self.items(lib, tmdb)
+        if edition is not None:
+            its = [it for it in its if loose(it.get("editionTitle") or "") == loose(edition)]
+        return sorted({n for it in its for n in self.folder_names(it)})
+
+    def by_folder(self, lib, folder):
+        """(TMDb ID or None, Plex item) of the item whose media folder is <folder>, or (None, None)"""
+        self._load(lib)
+        base = loose(re.sub(r"\s*[\(\[\{].*$", "", folder))
+        year = re.search(r"\((\d{4})\)", folder)
+        cands = [it for it in self.every[lib] if base and any(loose(it.get(k) or "") == base
+                 for k in ("title", "originalTitle", "titleSort"))]
+        if year:
+            cands += [it for it in self.every[lib] if str(it.get("year")) == year.group(1) and it not in cands]
+        for it in cands[:60]:
+            if folder in self.folder_names(it):
+                tm = next((g["id"][7:] for g in it.get("Guid", []) if g["id"].startswith("tmdb://")), None)
+                return tm, it
+        return None, None
+
+    def resolve(self, lib, key):
+        """a staging item folder -> (folder names, TMDb ID or None, Plex item or None, how) or ([], None, None, reason).
+        <TMDb ID>: every item with that ID. <Kometa folder name>: that folder. <TMDb ID>-<edition> (or
+        "<TMDb ID> {edition-X}"): that edition only; "<TMDb ID>-" with nothing after it: the item without an edition."""
+        ck = ("resolve", lib, key)
+        if ck in self.cache:
+            return self.cache[ck]
+        out = None
+        if key.isdigit():
+            its = self.items(lib, key)
+            names = self.get(lib, key)
+            out = (names, key, its[0] if its else None, "TMDb ID") if names else ([], None, None, "TMDb ID not in Plex")
+        else:
+            tm, it = self.by_folder(lib, key)
+            if it:
+                out = ([key], tm, it, "folder name")
+            else:
+                m = re.fullmatch(r"(\d+)\s*(?:[-_]\s*(.*)|\{edition-(.*)\})", key)
+                if m and self.items(lib, m.group(1)):
+                    ed = (m.group(2) if m.group(2) is not None else m.group(3) or "").strip()
+                    names = self.get(lib, m.group(1), ed)
+                    its = [i for i in self.items(lib, m.group(1)) if loose(i.get("editionTitle") or "") == loose(ed)]
+                    out = (names, m.group(1), its[0] if its else None, f"edition {ed!r}" if ed else "no edition") \
+                        if names else ([], None, None, f"no item with TMDb ID {m.group(1)} and edition {ed!r} in Plex")
+        self.cache[ck] = out = out or ([], None, None, f"no item with the folder {key!r} in Plex")
         return out
 
 
@@ -432,6 +503,253 @@ class Collections:
                 out = self.match([n], lib)
         self.cache[(key, lib)] = out
         return out
+
+
+# ------------------------------------------------------------------------------------- episode matching
+# MediUX sets are numbered like TMDb; the library may follow TVDB, DVD order or its own. A show is a "special case"
+# when its season/episode images can't safely be copied by number; those wait until episodes.txt says how.
+CARD = re.compile(r"^(?:S(\d+)E(\d+)|Season(\d+)(_background)?)$")
+
+
+def card(name):
+    """("ep", s, e) | ("season", s) | ("season_bg", s) for a Kometa image name, else None"""
+    m = CARD.match(name)
+    if not m:
+        return None
+    if m.group(1) is not None:
+        return ("ep", int(m.group(1)), int(m.group(2)))
+    return ("season_bg" if m.group(4) else "season", int(m.group(3)))
+
+
+def card_name(c):
+    if c[0] == "ep":
+        return f"S{c[1]:02d}E{c[2]:02d}"
+    return f"Season{c[1]:02d}" + ("_background" if c[0] == "season_bg" else "")
+
+
+def parse_range(text):
+    """'S00E01-S00E03' / 'S00E01-E03' / 'S00E01-03' / 'S00E01' / 'Season01' -> [card]; ValueError if not valid"""
+    t = text.strip()
+    m = re.fullmatch(r"S(\d+)E(\d+)(?:\s*-\s*(?:S(\d+))?E?(\d+))?", t, re.I)
+    if m:
+        s1, e1 = int(m.group(1)), int(m.group(2))
+        if m.group(4) is None:
+            return [("ep", s1, e1)]
+        s2, e2 = int(m.group(3) or s1), int(m.group(4))
+        if s2 != s1 or e2 < e1:
+            raise ValueError(f"a range stays in one season and counts up: {t}")
+        return [("ep", s1, e) for e in range(e1, e2 + 1)]
+    m = re.fullmatch(r"Season\s*(\d+)(?:\s*-\s*(?:Season\s*)?(\d+))?", t, re.I)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2) or m.group(1))
+        if b < a:
+            raise ValueError(f"a range counts up: {t}")
+        return [("season", n) for n in range(a, b + 1)]
+    raise ValueError(f"not an episode (S01E02), range (S00E01-S00E03) or season (Season01): {t}")
+
+
+def load_episode_rules(s):
+    """episodes.txt: '<Library>/<folder name> [set <MediUX set ID>]: number|tmdb|skip; <cards> = <cards>|skip; …'
+    -> {(library, folder): [(set id or None, mode, {card: card or None}, line number)]}; problems are logged"""
+    out = {}
+    if not os.path.exists(s.episodes):
+        return out
+    for i, raw in enumerate(open(s.episodes, encoding="utf-8"), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        head, sep, rest = line.rpartition(": ")
+        m = re.fullmatch(r"([^/]+)/(.+?)(?:\s*\[set\s+(\d+)\])?\s*", head) if sep else None
+        if not m:
+            log(f"episodes.txt line {i}: expected '<Library>/<folder name>: …', skipped"); continue
+        mode, mapping, bad = "number", {}, None
+        for part in [p.strip() for p in rest.split(";") if p.strip()]:
+            if part.lower() in ("number", "tmdb", "skip"):
+                mode = part.lower(); continue
+            a, eq, b = part.partition("=")
+            try:
+                if not eq:
+                    raise ValueError(f"not number, tmdb, skip or '<cards> = <cards>': {part}")
+                src = parse_range(a)
+                if b.strip().lower() == "skip":
+                    for c in src:
+                        mapping[c] = None
+                    continue
+                dst = parse_range(b)
+                if len(src) != len(dst):
+                    raise ValueError(f"{len(src)} on the left, {len(dst)} on the right: {part}")
+                for x, y in zip(src, dst):
+                    mapping[x] = y
+                    if x[0] == "season":                  # a season's background follows its poster
+                        mapping[("season_bg", x[1])] = ("season_bg", y[1])
+            except ValueError as e:
+                bad = str(e); break
+        if bad:
+            log(f"episodes.txt line {i}: {bad}; line skipped"); continue
+        out.setdefault((m.group(1).strip(), m.group(2).strip()), []).append((m.group(3), mode, mapping, i))
+    return out
+
+
+def tmdb_get(s, path):
+    key = s.tmdb_key()
+    r = urllib.request.urlopen(f"https://api.themoviedb.org/3{path}{'&' if '?' in path else '?'}api_key={key}", timeout=30)
+    return json.loads(r.read())
+
+
+class Episodes:
+    """the episodes of a show in Plex and on TMDb, and where each TMDb-numbered image belongs in Plex"""
+    TMDB_DAYS = 7
+
+    def __init__(self, s, plex):
+        self.s, self.plex, self.plex_cache, self.tmdb_cache = s, plex, {}, {}
+
+    def plex_eps(self, rk):
+        """[{s, e, tmdb, date, title}] of a Plex show"""
+        if rk not in self.plex_cache:
+            out = []
+            for e in self.plex.get(f"/library/metadata/{rk}/allLeaves?includeGuids=1").get("Metadata", []):
+                tm = next((g["id"][7:] for g in e.get("Guid", []) if g["id"].startswith("tmdb://")), None)
+                out.append({"s": e.get("parentIndex"), "e": e.get("index"), "tmdb": tm,
+                            "date": e.get("originallyAvailableAt"), "title": e.get("title") or ""})
+            self.plex_cache[rk] = out
+        return self.plex_cache[rk]
+
+    def tmdb_eps(self, tid):
+        """{(s, e): {id, date, title}} from TMDb, cached in <data>/cache for TMDB_DAYS days"""
+        if tid in self.tmdb_cache:
+            return self.tmdb_cache[tid]
+        cdir = os.path.join(self.s.data, "cache")
+        cf = os.path.join(cdir, f"tmdb-tv-{tid}.json")
+        try:
+            if time.time() - os.path.getmtime(cf) < self.TMDB_DAYS * 86400:
+                with open(cf, encoding="utf-8") as f:
+                    d = {tuple(map(int, k.split("x"))): v for k, v in json.load(f).items()}
+                self.tmdb_cache[tid] = d
+                return d
+        except (OSError, ValueError):
+            pass
+        d = {}
+        for sea in tmdb_get(self.s, f"/tv/{tid}").get("seasons", []):
+            for e in tmdb_get(self.s, f"/tv/{tid}/season/{sea['season_number']}").get("episodes", []):
+                d[(sea["season_number"], e["episode_number"])] = {"id": str(e["id"]), "date": e.get("air_date"),
+                                                                  "title": e.get("name") or ""}
+        os.makedirs(cdir, exist_ok=True)
+        write_text(cf, json.dumps({f"{a}x{b}": v for (a, b), v in d.items()}))
+        self.tmdb_cache[tid] = d
+        return d
+
+    def identity(self, rk, tid):
+        """{TMDb (s, e): Plex (s, e)} for every TMDb episode found in Plex: by TMDb episode ID, else by an air date
+        only one Plex episode has, else by air date and a matching title"""
+        peps, out = self.plex_eps(rk), {}
+        by_id = {p["tmdb"]: p for p in peps if p["tmdb"]}
+        by_date = {}
+        for p in peps:
+            by_date.setdefault(p["date"], []).append(p)
+        for se, t in self.tmdb_eps(tid).items():
+            p = by_id.get(t["id"])
+            if not p and t["date"]:
+                c = by_date.get(t["date"], [])
+                if len(c) == 1:
+                    p = c[0]
+                else:
+                    c = [x for x in c if loose(x["title"]) == loose(t["title"])]
+                    p = c[0] if len(c) == 1 else None
+            if p and p["s"] is not None and p["e"] is not None:
+                out[se] = (p["s"], p["e"])
+        return out
+
+
+def aura_sets(s, lib, tmdb):
+    """[(MediUX set ID, set title, creator, image types)] of the sets AURA saved for an item (newest first); [] without aura_db"""
+    if not s.aura_db or not tmdb:
+        return []
+    import sqlite3
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+    try:
+        rows = c.execute("select p.set_id, p.title, p.creator, i.season_poster_selected, i.titlecard_selected "
+                         "from SavedItems i join PosterSets p on p.id = i.poster_set_id where i.tmdb_id = ? and "
+                         "i.library_title = ? order by i.last_downloaded desc", (str(tmdb), lib)).fetchall()
+    except Exception:
+        return []
+    finally:
+        c.close()
+    return [(str(r[0]), r[1] or "", r[2] or "", ("season posters " if r[3] else "") + ("titlecards" if r[4] else ""))
+            for r in rows if r[3] or r[4]]
+
+
+def episode_plan(s, eps, rules, lib, folder, tmdb, item, cards):
+    """where a show's season/episode images go: ({card: target card or None (skip)}, None) to place them, or
+    (None, info) when it's a special case with no episodes.txt line (they wait in staging)"""
+    sets = aura_sets(s, lib, tmdb)
+    set_ids = {x[0] for x in sets}
+    rule = None
+    for sid, mode, mapping, ln in rules.get((lib, folder), []):
+        if sid is None or sid in set_ids:
+            if rule is None or (sid and not rule[0]):     # a line for this set beats a line for every set
+                rule = (sid, mode, mapping, ln)
+    ident = None
+    def identity():
+        nonlocal ident
+        if ident is None:
+            ident = eps.identity(item["ratingKey"], tmdb) if (eps and tmdb and item and item.get("type") == "show") else {}
+        return ident
+    def season_of(n):
+        """Plex season(s) holding TMDb season n's episodes"""
+        return sorted({p[0] for (a, b), p in identity().items() if a == n})
+    if rule:
+        sid, mode, mapping, ln = rule
+        out = {}
+        for c in cards:
+            if c in mapping:
+                out[c] = mapping[c]
+            elif mode == "skip":
+                out[c] = None
+            elif mode == "tmdb":
+                if c[0] == "ep":
+                    p = identity().get((c[1], c[2]))
+                    out[c] = ("ep",) + p if p else c
+                else:
+                    ss = season_of(c[1])
+                    out[c] = (c[0], ss[0]) if ss else c
+            else:
+                out[c] = c
+        return out, None
+    if not (eps and tmdb and item and item.get("type") == "show"):
+        return {c: c for c in cards}, None
+    reasons, diffs = [], []
+    try:
+        idt = identity()
+    except Exception as e:
+        log(f"episode matching for {lib}/{folder} failed ({type(e).__name__}: {e}); copying by number")
+        return {c: c for c in cards}, None
+    have = {(p["s"], p["e"]): p for p in eps.plex_eps(item["ratingKey"])}
+    for c in sorted(cards):
+        if c[0] == "ep":
+            p = idt.get((c[1], c[2]))
+            if p and p != (c[1], c[2]):
+                diffs.append((c, ("ep",) + p))
+        elif c[0] == "season":
+            ss = season_of(c[1])
+            if ss and ss != [c[1]]:
+                diffs.append((c, ("season", ss[0]) if len(ss) == 1 else ("seasons", ss)))
+    if diffs:
+        reasons.append(f"{len(diffs)} image(s) belong to a different Plex episode or season than their number says")
+    for sid, title, creator, kinds in sets:
+        m = ORDER_WORDS.search(title)
+        if m:
+            reasons.append(f"the set's title says {m.group(0)!r}")
+    if not reasons:
+        return {c: c for c in cards}, None
+    def label(c):
+        if c[0] == "seasons":
+            return "Seasons " + ", ".join(f"{n:02d}" for n in c[1])
+        if c[0] == "ep":
+            t = have.get((c[1], c[2]))
+            return card_name(c) + (f" “{t['title']}”" if t else " (not in Plex)")
+        return card_name(c)
+    return None, {"reasons": reasons, "sets": sets, "diffs": [(label(a), label(b)) for a, b in diffs],
+                  "cards": len(cards)}
 
 
 # --------------------------------------------------------------------------------------------- hand-off
@@ -643,27 +961,39 @@ def remove_aura_collections(s, plex, prot, dry_run):
 
 # -------------------------------------------------------------------------------------------- leftovers
 LEFT_TYPES = {"poster": "poster_selected", "backdrop": "backdrop_selected",
-              "season_poster": "season_poster_selected", "titlecard": "titlecard_selected"}
+              "season_poster": "season_poster_selected", "titlecard": "titlecard_selected",
+              "logo": "logo_selected", "square_art": "square_art_selected",            # AURA 1.1.2+
+              "season_backdrop": "season_backdrop_selected"}
 
 
 def image_kind(name):
-    """(AURA image type, key) for a Kometa image name (poster, background, Season01, S01E02), else None"""
+    """(AURA image type, key) for a Kometa image name (poster, background, logo, square, Season01,
+    Season01_background, S01E02), else None"""
     if name == "poster": return ("poster", "poster")
     if name == "background": return ("backdrop", "backdrop")
-    m = re.fullmatch(r"Season(\d+)", name)
-    if m: return ("season_poster", f"S{int(m.group(1))}")
+    if name == "logo": return ("logo", "logo")
+    if name == "square": return ("square_art", "square_art")
+    m = re.fullmatch(r"Season(\d+)(_background)?", name)
+    if m: return ("season_backdrop" if m.group(2) else "season_poster", f"S{int(m.group(1))}")
     m = re.fullmatch(r"S(\d+)E(\d+)", name)
     if m: return ("titlecard", f"S{int(m.group(1))}E{int(m.group(2))}")
     return None
 
 
+def plan_key(c):
+    """aura_plan's key for an episode-matching card"""
+    return f"S{c[1]}E{c[2]}" if c[0] == "ep" else f"S{c[1]}"
+
+
 def aura_plan(s, lib, tmdb):
-    """per image type: the keys the saved set(s) give, "keep" or "remove"; None when AURA has no saved set.
+    """per image type: the keys the saved set(s) give, "keep" (types not taken from a saved set, or none yet); None when AURA has no saved set.
     AURA.db: SavedItems = which set each image type of an item was saved from, ImageFiles = what a set holds."""
     import sqlite3
     c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
     try:
-        rows = c.execute("select poster_set_id, " + ", ".join(LEFT_TYPES.values()) +
+        cols = {r[1] for r in c.execute("pragma table_info(SavedItems)")}
+        types = {t: col for t, col in LEFT_TYPES.items() if col in cols}     # older AURA: fewer image types
+        rows = c.execute("select poster_set_id, " + ", ".join(types.values()) +
                          " from SavedItems where tmdb_id = ? and library_title = ?", (str(tmdb), lib)).fetchall()
         if not rows:
             return None
@@ -672,22 +1002,22 @@ def aura_plan(s, lib, tmdb):
             d = have.setdefault(sid, {})
             for t, sn, en in c.execute("select image_type, image_season_number, image_episode_number from ImageFiles "
                                        "where poster_set_id = ? and item_tmdb_id = ?", (sid, str(tmdb))):
-                if t in ("poster", "backdrop"): key = t
-                elif t == "season_poster" and sn is not None: key = f"S{sn}"
+                if t in ("poster", "backdrop", "logo", "square_art"): key = t
+                elif t in ("season_poster", "season_backdrop") and sn is not None: key = f"S{sn}"
                 elif t == "titlecard" and sn is not None and en is not None: key = f"S{sn}E{en}"
                 else: continue
                 d.setdefault(t, set()).add(key)
     finally:
         c.close()
     plan = {}
-    for i, t in enumerate(LEFT_TYPES):
+    for i, t in enumerate(types):
         chosen = [r[0] for r in rows if r[1 + i]]
         if chosen:                                        # this type came from a set: only what the set has
             plan[t] = set().union(*(have[sid].get(t, set()) for sid in chosen))
-        elif any(have[sid].get(t) for sid in have):
-            plan[t] = "keep"                              # a set has it, but it was left out on purpose
+            if not plan[t]:
+                plan[t] = "keep"                          # selected, but no set has one yet (AURA's "Future"): keep yours
         else:
-            plan[t] = "remove"                            # no saved set covers it
+            plan[t] = "keep"                              # not taken from any saved set (1.7.0): yours, left alone
     return plan
 
 
@@ -710,9 +1040,9 @@ def item_images(s, libdir, folder):
     return tdir, out
 
 
-def remove_leftovers(s, state, prot, touched, handled, dry_run):
+def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None):
     """after an item's new images are in, move its Kometa images the saved AURA set(s) don't cover to replaced/"""
-    n = 0
+    n, epmaps = 0, epmaps or {}
     for (lib, tmdb), (names, d, reld) in sorted(touched.items()):
         waiting = False                                   # more of this item still to come: clean up later
         for fn in os.listdir(d) if os.path.isdir(d) else []:
@@ -730,14 +1060,26 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run):
             return n
         if not plan:
             continue
+        emap = epmaps.get((lib, tmdb))
+        if emap:                                          # special case placed by episodes.txt: compare where they went
+            for t in ("titlecard", "season_poster", "season_backdrop"):
+                if isinstance(plan.get(t), set):
+                    plan[t] = {emap.get(k, k) for k in plan[t]} - {None}
         libdir = s.library_dir(lib)
         for folder in names:
             if f"{lib}/{folder}" in prot:
                 continue                                  # whole item protected
             tdir, imgs = item_images(s, libdir, folder)
             missing = [k for t, r in plan.items() if isinstance(r, set) for k in r if (t, k) not in imgs]
-            left = [x for (t, k), xs in imgs.items() for x in xs
-                    if plan.get(t) == "remove" or (isinstance(plan.get(t), set) and k not in plan[t])]
+            tc = plan.get("titlecard")                    # title cards: only in the seasons the set covers
+            tc_seasons = {re.match(r"S(\d+)E", k).group(1) for k in tc} if isinstance(tc, set) else set()
+            def leftover(t, k):
+                if plan.get(t) == "remove":
+                    return True
+                if not isinstance(plan.get(t), set) or k in plan[t]:
+                    return False
+                return t != "titlecard" or re.match(r"S(\d+)E", k).group(1) in tc_seasons
+            left = [x for (t, k), xs in imgs.items() for x in xs if leftover(t, k)]
             if not left:
                 continue
             if missing:
@@ -771,6 +1113,101 @@ def post(s, content):
         log(f"Discord post failed: {e}")
         return False
 
+
+
+def aura_time(v):
+    """AURA's timestamp text ('2026-12-16 19:56:09.809852061-07:00') -> epoch seconds, or None"""
+    try:
+        t = datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d*", r"\1", str(v)).replace("Z", "+00:00"))
+        return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+# ------------------------------------------------------------------------------------------ --fix-episodes
+def fix_episodes(s, dry_run):
+    """re-sort season/episode images already in Kometa's folders (copied by number by an older version) the way
+    episodes.txt says; list the shows that are special cases without a line. Needs aura_db and a TMDb key."""
+    if not s.aura_db:
+        sys.exit("--fix-episodes needs [paths] aura_db (it reads which sets AURA saved)")
+    if not s.tmdb_key():
+        sys.exit("--fix-episodes needs a TMDb API key ([tmdb] apikey, HANDOFF_TMDB_APIKEY, or Kometa's tmdb apikey)")
+    import sqlite3
+    plex = Plex(s); folders = Folders(plex); eps = Episodes(s, plex); rules = load_episode_rules(s)
+    prot = load_protected(s)
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+    try:
+        rows = c.execute("select i.library_title, i.tmdb_id, max(i.last_downloaded) from SavedItems i where "
+                         "i.titlecard_selected = 1 or i.season_poster_selected = 1 group by 1, 2").fetchall()
+        cards_of, since = {}, {}
+        for lib, tm, last in rows:
+            since[(lib, tm)] = aura_time(last)
+            for t, sn, en in c.execute("select f.image_type, f.image_season_number, f.image_episode_number from ImageFiles f "
+                                       "join SavedItems i on i.poster_set_id = f.poster_set_id and i.tmdb_id = f.item_tmdb_id "
+                                       "where i.tmdb_id = ? and i.library_title = ? and ((f.image_type = 'titlecard' and "
+                                       "i.titlecard_selected = 1) or (f.image_type = 'season_poster' and "
+                                       "i.season_poster_selected = 1))", (tm, lib)):
+                if sn is None:
+                    continue
+                cards_of.setdefault((lib, tm), set()).add(("ep", sn, en) if t == "titlecard" else ("season", sn))
+    finally:
+        c.close()
+    moved = specials = 0
+    for (lib, tm), cs in sorted(cards_of.items()):
+        libdir = s.library_dir(lib)
+        if libdir is None or lib not in folders.sections_by_title():
+            continue
+        its = [it for it in folders.items(lib, tm) if it.get("type") == "show"]
+        if not its:
+            continue
+        for it in its:
+            for folder in folders.folder_names(it):
+                try:
+                    mp, info = episode_plan(s, eps, rules, lib, folder, tm, it, cs)
+                except Exception as e:
+                    log(f"{lib}/{folder}: episode matching failed ({type(e).__name__}: {e})"); continue
+                if mp is None:
+                    specials += 1
+                    log(f"special case, no episodes.txt line: {lib}/{folder} ({'; '.join(info['reasons'])})")
+                    for x, y in info["diffs"][:10]:
+                        log(f"  by number {x}  |  by TMDb episode {y}")
+                    continue
+                moves = [(a, b) for a, b in mp.items() if b and a != b]
+                if not moves or protected_by(prot, lib, folder) == f"{lib}/{folder}":
+                    continue
+                # where each image is now (copied by number) -> where it belongs; through temporary names, so
+                # swaps and shifts don't overwrite each other
+                plan, cutoff = [], since.get((lib, tm))
+                for a, b in sorted(moves):
+                    sdir, sstem = target(s, libdir, folder, card_name(a))
+                    src = old_versions(sdir, sstem)
+                    if not src:
+                        continue
+                    if cutoff and os.path.getmtime(src[0]) < cutoff - 600:
+                        log(f"left {relpath(src[0], s.assets)}: older than AURA's download of the set, so not from it")
+                        continue
+                    plan.append((src[0], target(s, libdir, folder, card_name(b))))
+                if not plan:
+                    continue
+                for src, (tdir, tstem) in plan:
+                    log(f"{'would move' if dry_run else 'moving'} {relpath(src, s.assets)} -> "
+                        f"{relpath(os.path.join(tdir, tstem + os.path.splitext(src)[1]), s.assets)}")
+                if dry_run:
+                    continue
+                temps = []
+                for i, (src, dst) in enumerate(plan):
+                    tmp = os.path.join(os.path.dirname(src), f".aura-fix-{os.getpid()}-{i}{os.path.splitext(src)[1]}")
+                    os.replace(src, tmp); temps.append((tmp, dst))
+                _index.clear()
+                sources = {os.path.splitext(os.path.basename(p_))[0] for p_, _ in plan}
+                for tmp, (tdir, tstem) in temps:
+                    for old in old_versions(tdir, tstem):
+                        keep_old(s, lib, old)             # not one of the moved images: kept in replaced/
+                    os.makedirs(tdir, exist_ok=True)
+                    os.replace(tmp, os.path.join(tdir, tstem + os.path.splitext(tmp)[1]))
+                    _index.clear(); moved += 1
+    log(f"--fix-episodes: {moved} image(s) {'would be ' if dry_run else ''}moved"
+        + (f"; {specials} special case(s) without an episodes.txt line (listed above)" if specials else ""))
+    return 0
 
 # ------------------------------------------------------------------------------------------------ check
 def check(s):
@@ -829,6 +1266,19 @@ def check(s):
     if s.aura_collections == "delete":
         line(bool(s.aura_db), "aura_collections = delete: Plex collections AURA creates are deleted"
              if s.aura_db else "aura_collections = delete needs [paths] aura_db")
+    if not s.episode_matching:
+        print("  ..    episode matching: off (episode_matching = off): season/episode images are copied by number")
+    elif s.tmdb_key():
+        try:
+            tmdb_get(s, "/configuration")
+            line(True, "episode matching: on (TMDb answers); special cases wait for episodes.txt")
+        except Exception as e:
+            line(False, f"episode matching: TMDb didn't answer ({type(e).__name__}: {e})")
+    else:
+        print("  ..    episode matching: off (no TMDb API key in [tmdb] apikey or Kometa's config): copied by number")
+    if os.path.exists(s.episodes):
+        r = load_episode_rules(s)
+        print(f"  ..    episodes.txt: {sum(len(v) for v in r.values())} line(s) for {len(r)} show(s)")
     hook, where = s.discord_source()
     if s.webhook.lower() == "aura" and not s.aura_db:
         line(False, "discord_webhook = aura needs [paths] aura_db")
@@ -888,8 +1338,12 @@ def main():
     ap.add_argument("--loop", action="store_true", help="keep running, every INTERVAL (default 15 minutes)")
     ap.add_argument("--once", action="store_true", help="run once and exit (the default outside the Docker image)")
     ap.add_argument("--health", action="store_true", help="exit 0 if a run finished recently (for HEALTHCHECK)")
+    ap.add_argument("--fix-episodes", action="store_true",
+                    help="re-sort season/episode images already in Kometa's folders the way episodes.txt says")
     ap.add_argument("--version", action="version", version=VERSION)
     a = ap.parse_args()
+    if a.fix_episodes:
+        sys.exit(fix_episodes(Settings(a.config or default_config(), bool(a.config)), a.dry_run))
     if a.check:
         sys.exit(check(Settings(a.config or default_config(), bool(a.config))))
     if a.health:
@@ -992,6 +1446,54 @@ def run(a):
                 items.append((-os.path.getmtime(os.path.join(d, fn)), reld, fn, lib, d, tmdb, is_coll, clib))
             except OSError:
                 continue
+    # season and episode images: per show, where each one goes (episode matching, episodes.txt) or wait (special case)
+    rules = load_episode_rules(s)
+    eps = None
+    if s.episode_matching and s.tmdb_key():
+        try:
+            folders = folders or Folders(Plex(s))
+            eps = Episodes(s, folders.plex)
+        except SystemExit:
+            raise
+        except Exception as e:
+            log(f"episode matching off this run ({type(e).__name__}: {e})")
+    groups = {}                                           # staging dir -> (library, key, {card: staged name})
+    for _, reld, fn, lib, d, key, is_coll, clib in items:
+        nm = os.path.splitext(fn)[0]
+        c = card(nm)
+        if not is_coll and c and os.path.splitext(fn)[1].lower() in IMG_EXT:
+            groups.setdefault(d, (lib, key, reld, {}))[3][c] = nm
+    plans = {}                                            # staging dir -> {card: target} or None (waiting)
+    special = []                                          # (show, info, rel dir, signature) to post
+    epmaps = {}                                           # (library, TMDb ID) -> {plan key: plan key or None}
+    for d, (lib, key, reld, cs) in groups.items():
+        try:
+            folders = folders or Folders(Plex(s))
+            names, tm, it, how = folders.resolve(lib, key)
+        except SystemExit:
+            raise
+        except Exception as e:
+            log(f"couldn't look up {reld} in Plex ({type(e).__name__}: {e})"); continue
+        if not names:
+            continue                                      # reported as not found by the main loop
+        try:
+            mp, info = episode_plan(s, eps, rules, lib, names[0], tm, it, set(cs))
+        except Exception as e:
+            log(f"episode matching for {reld} failed ({type(e).__name__}: {e}); copying by number")
+            mp, info = {c: c for c in cs}, None
+        plans[d] = mp
+        if mp is None:
+            sig = ",".join(sorted(card_name(c) for c in cs)) + "|" + ",".join(x[0] for x in info["sets"])
+            show = f"{lib}/{names[0]}"
+            if state.setdefault("special", {}).get(show) != sig:
+                special.append((show, info, reld, sig))
+        elif any(v != c for c, v in mp.items()) and tm:
+            epmaps[(lib, tm)] = {plan_key(c): (plan_key(v) if v else None) for c, v in mp.items()}
+            for c, v in sorted(mp.items()):
+                if v != c:
+                    log(f"{lib}/{names[0]}: {card_name(c)} -> {card_name(v) if v else 'not used'} (episodes.txt)")
+    waiting_eps = []                                      # staged files of special cases, waiting for episodes.txt
+
     taken = {}          # (asset dir, stem) -> staged file that set it this run
     colls = None
     why = {}       # unmatched collection image -> reason
@@ -1014,6 +1516,7 @@ def run(a):
                         state["done"][rel] = sig
                         state["done_at"].setdefault(rel, time.time())
                     continue
+                res_tmdb = None
                 coll_img = is_coll or bool(COLL_FILE.match(name))
                 if coll_img:
                     if not COLL_NAME.match(name):
@@ -1035,19 +1538,39 @@ def run(a):
                         if rel not in state["reported"]:
                             unmatched.append(rel); why[rel] = how
                         continue
-                    names, name, libdir, plib = [cname], ("poster" if name.endswith("poster") else "background"), \
+                    kind = COLL_NAME.match(name).group(2)
+                    names, name, libdir, plib = [cname], {"backdrop": "background"}.get(kind, kind), \
                         s.collections_dir(), COLL
                 else:
-                    if not tmdb.isdigit() or not NAME.match(name):
+                    if THUMB.match(name):                         # Kometa has no thumb asset: let it age out
+                        if not a.dry_run:
+                            state["done"][rel] = sig
+                            state["done_at"].setdefault(rel, time.time())
+                        log(f"{'would leave' if a.dry_run else 'left'} {rel} in staging: Kometa has no thumb asset")
+                        continue
+                    name = ALIAS.get(name, name)
+                    if not NAME.match(name):
                         if rel not in state["reported"]:
                             skipped.append(rel)
                         continue
                     folders = folders or Folders(Plex(s))
-                    names = folders.get(lib, tmdb)
+                    names, res_tmdb, _, res_how = folders.resolve(lib, tmdb)
                     if not names:
                         if rel not in state["reported"]:
-                            unmatched.append(rel)
+                            unmatched.append(rel); why[rel] = res_how
                         continue
+                    c = card(name)
+                    if c and d in plans:
+                        if plans[d] is None:                  # special case: waits for episodes.txt
+                            waiting_eps.append(rel); continue
+                        tgt = plans[d].get(c, c)
+                        if tgt is None:                       # episodes.txt: not used
+                            if not a.dry_run:
+                                state["done"][rel] = sig
+                                state["done_at"][rel] = time.time()
+                            log(f"{'would skip' if a.dry_run else 'skipped'} {rel} (episodes.txt: not used)")
+                            continue
+                        name = card_name(tgt)
                     libdir, plib, how = s.library_dir(lib), lib, ""
                 ext = ".jpg" if ext.lower() == ".jpeg" else ext.lower()
                 holding = False
@@ -1091,8 +1614,8 @@ def run(a):
                     copied.append(show)
                     log(f"copied {rel} -> {show}" + (f" (replaced {len(olds)})" if olds else "")
                         + (" [new collection asset name: check it is the collection's name in Kometa]" if how == "new" else ""))
-                if not coll_img and not holding:
-                    touched[(lib, tmdb)] = (names, d, reld); handled.add(rel)
+                if not coll_img and not holding and res_tmdb:
+                    touched[(lib, res_tmdb)] = (names, d, reld); handled.add(rel)
                 if a.dry_run:
                     continue
                 if holding:                               # retried every run; applied once unprotected
@@ -1108,7 +1631,11 @@ def run(a):
                         log(f"{rel}: its collection exists now, handed off")
 
     expired = expire_reported(s, state, a.dry_run)   # after the loop: images placed this run are spared
-    cleaned = remove_leftovers(s, state, prot, touched, handled, a.dry_run) if s.aura_db and touched else 0
+    cleaned = remove_leftovers(s, state, prot, touched, handled, a.dry_run, epmaps) if s.aura_db and touched else 0
+    for show, info, reld, sig in special:
+        log(f"special case, waiting for episodes.txt: {show} ({'; '.join(info['reasons'])})")
+        for x, y in info["diffs"][:40]:
+            log(f"  {show}: by number {x}  |  by TMDb episode {y}")
     if a.dry_run:
         for r, t, p in held:
             log(f"protected ({p}), would leave {t} as is")
@@ -1122,6 +1649,8 @@ def run(a):
             log(f"would wait for its collection: {r} ({why[r]})")
         for r in state["waiting"]:
             log(f"still waiting for its collection: {r}")
+        if waiting_eps:
+            log(f"{len(waiting_eps)} season/episode image(s) of special cases wait in staging for episodes.txt")
         log("dry run: nothing changed")
         write_text(heartbeat(s), f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} (dry run)\n")
         return
@@ -1139,8 +1668,7 @@ def run(a):
         post(s, "\n".join(lines))
     if unmatched or skipped:
         lines = [f"⚠️ **AURA hand-off:** {len(unmatched) + len(skipped)} image(s) couldn't go to Kometa's asset folders"]
-        lines += [f"- collection not matched: `{r}` ({why[r]})" if r in why else f"- not found in Plex by TMDb ID: `{r}`"
-                  for r in unmatched[:15]]
+        lines += [f"- not matched: `{r}` ({why.get(r, 'TMDb ID not in Plex')})" for r in unmatched[:15]]
         lines += [f"- unexpected file name (check AURA's name templates): `{r}`" for r in skipped[:15]]
         if len(unmatched) > 15 or len(skipped) > 15:
             lines.append("- … more in the hand-off's log")
@@ -1176,6 +1704,21 @@ def run(a):
         if post(s, "\n".join(lines)):
             for r in coll_wait:
                 state["waiting"][r] = time.time()
+    for show, info, reld, sig in special:
+        lines = [f"🧩 **AURA hand-off:** `{show}` is a special case: its season/episode images wait in staging"]
+        lines += [f"- {r}" for r in info["reasons"]]
+        for sid, title, creator, kinds in info["sets"][:3]:
+            lines.append(f"- set: {title} by {creator} (MediUX set {sid}; {kinds.strip()})")
+        if info["diffs"]:
+            lines.append("By number → by TMDb episode:")
+            lines += [f"`{x}` → `{y}`" for x, y in info["diffs"][:12]]
+            if len(info["diffs"]) > 12:
+                lines.append(f"… {len(info['diffs']) - 12} more in the hand-off's log")
+        lines.append(f"Say how they go with one line in episodes.txt (in the hand-off's data folder), e.g. "
+                     f"`{show}: number` (as numbered), `{show}: tmdb` (by TMDb episode) or "
+                     f"`{show}: number; S00E01-S00E03 = S01E12-S01E14`. Posted once.")
+        if post(s, "\n".join(lines)):
+            state.setdefault("special", {})[show] = sig
     if aura_removed:
         lines = [f"🧹 **AURA hand-off:** deleted {len(aura_removed)} Plex collection(s) AURA created (aura_collections = delete)"]
         lines += [f"- `{t}` ({n} item(s))" for t, n in aura_removed[:15]]

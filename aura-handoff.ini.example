@@ -54,6 +54,11 @@ aura_collections = keep
 # "." = the assets folder itself.
 collections = Collections
 
+# Episode matching (1.7.0): before season/episode images are copied, check where each belongs in Plex; shows whose
+# numbering differs (DVD order, TVDB order, specials that are regular episodes) wait for a line in episodes.txt
+# (in the data folder). off = copy by number. Needs a TMDb API key: [tmdb] apikey below, or Kometa's.
+episode_matching = on
+
 [libraries]
 # <Plex library name> = <folder under assets>. Leave this section empty to hand off every library that AURA
 # saves, each into the asset subfolder of the same name.
@@ -62,3 +67,7 @@ collections = Collections
 # Movies = Movies
 # TV Shows = TV Shows
 # Anime = Anime
+
+[tmdb]
+# empty = Kometa's tmdb apikey
+apikey =

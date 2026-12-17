@@ -14,6 +14,7 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
   [3. settings](#3-settings), [4. test](#4-test-it), [5. schedule](#5-how-often-it-runs)
 - [Commands](#commands): [options](#options), [one-off use](#one-off-use), [scheduled use](#scheduled-use),
   [environment variables](#environment-variables), [everyday tasks](#everyday-tasks)
+- [Special cases: episodes.txt](#special-cases-episodestxt)
 - [Collections (new in AURA 1.1.0)](#collections-new-in-aura-110): [waiting for a collection](#waiting-for-a-collection),
   [collections AURA creates](#collections-aura-creates)
 - [Protecting your own artwork](#protecting-your-own-artwork)
@@ -147,6 +148,7 @@ actually happened:
 | 1.4 | AURA **created its own Plex collections** ("The Avengers Collection") next to Kometa's ("The Avengers"), and locked the movies' Collection field | Optional: those collections are ignored and deleted, and the field is unlocked again |
 | 1.5 | Running it meant a cron line on the host and `docker exec` into Kometa; it couldn't run on Windows at all | Its own Docker image with a schedule and healthcheck; settings as environment variables; Windows support with a `.bat` launcher |
 | 1.6 | Its Discord posts belonged in AURA's channel, not Kometa's | `discord_webhook = aura` reads AURA's own webhook |
+| 1.7 | AURA learned `{{FolderName}}` and new image types; title cards landed on the wrong episode when a library numbers episodes differently (Firefly's DVD order, anime in TVDB order); a poster-only set removed the existing background | Folder-name staging and editions; logos, square art and season backdrops; special cases wait for `episodes.txt` instead of being guessed; leftovers only of image types you took from a set |
 
 ### What it's careful about
 
@@ -211,15 +213,33 @@ It only writes into your asset folders and its own folder. It doesn't change Ple
 ### 1. Set up AURA to save images
 
 In AURA's settings, turn on **saving images locally**, set the path to a folder of its own (here `/aura-staging`
-inside the AURA container), and set the name templates to exactly these:
+inside the AURA container), and set the name templates. Since AURA 1.1.x, AURA can name the folder after the
+movie's or show's **folder on disk** (`{{FolderName}}`), the name Kometa uses; that's the recommended setup:
 
-| Image | Name template |
-|---|---|
-| Poster | `/{{LibraryTitle}}/{{TMDBID}}/poster` |
-| Backdrop | `/{{LibraryTitle}}/{{TMDBID}}/background` |
-| Season poster | `/{{LibraryTitle}}/{{TMDBID}}/Season{{SeasonNumber}}` |
-| Special season poster | `/{{LibraryTitle}}/{{TMDBID}}/Season00` |
-| Title card | `/{{LibraryTitle}}/{{TMDBID}}/S{{SeasonNumber}}E{{EpisodeNumber}}` |
+| Image | Name template (recommended, AURA 1.1.x) | Or by TMDb ID (any AURA version) |
+|---|---|---|
+| Poster | `/{{LibraryTitle}}/{{FolderName}}/poster` | `/{{LibraryTitle}}/{{TMDBID}}/poster` |
+| Backdrop | `/{{LibraryTitle}}/{{FolderName}}/background` | `/{{LibraryTitle}}/{{TMDBID}}/background` |
+| Season poster | `/{{LibraryTitle}}/{{FolderName}}/Season{{SeasonNumber}}` | `/{{LibraryTitle}}/{{TMDBID}}/Season{{SeasonNumber}}` |
+| Special season poster | `/{{LibraryTitle}}/{{FolderName}}/Season00` | `/{{LibraryTitle}}/{{TMDBID}}/Season00` |
+| Title card | `/{{LibraryTitle}}/{{FolderName}}/S{{SeasonNumber}}E{{EpisodeNumber}}` | `/{{LibraryTitle}}/{{TMDBID}}/S{{SeasonNumber}}E{{EpisodeNumber}}` |
+| Logo | `/{{LibraryTitle}}/{{FolderName}}/logo` | `/{{LibraryTitle}}/{{TMDBID}}/logo` |
+| Square art | `/{{LibraryTitle}}/{{FolderName}}/square` | `/{{LibraryTitle}}/{{TMDBID}}/square` |
+| Season backdrop | `/{{LibraryTitle}}/{{FolderName}}/Season{{SeasonNumber}}_background` | `/{{LibraryTitle}}/{{TMDBID}}/Season{{SeasonNumber}}_background` |
+| Special season backdrop | `/{{LibraryTitle}}/{{FolderName}}/Season00_background` | `/{{LibraryTitle}}/{{TMDBID}}/Season00_background` |
+| Collection poster | `/{{LibraryTitle}}/{{Title}}/collection-poster` | |
+| Collection backdrop | `/{{LibraryTitle}}/{{Title}}/collection-backdrop` | |
+| Collection logo | `/{{LibraryTitle}}/{{Title}}/collection-logo` | |
+| Collection square art | `/{{LibraryTitle}}/{{Title}}/collection-square` | |
+
+- **By folder name** the staging folders mirror Kometa's own names, and each edition of a movie (its own folder) gets
+  its own images. **By TMDb ID** the script asks Plex which item has that ID; every folder with that ID gets the image.
+  For editions by ID: `/{{LibraryTitle}}/{{TMDBID}}-{{Edition}}/poster` (the item without an edition gets `<ID>-`).
+  Both kinds can be in staging at the same time, so switching templates needs nothing else.
+- Logos, square art and season backdrops are new image types in AURA 1.1.2; Kometa uses them as `logo`, `square` and
+  `Season01_background`. AURA's **thumb** has no Kometa asset, so it's left alone; don't select it, or leave its name.
+- Collections: use `{{LibraryTitle}}` (the library's name), not AURA's default `{{LibraryFolderName}}` (a folder on
+  disk). Both work, but with the library's name collections sort into the right library.
 
 If you set AURA up with a `config.yaml`, the same in its format (AURA reads this file on its first start; after that,
 change settings in the web UI):
@@ -229,13 +249,21 @@ Images:
     Enabled: true
     Path: "/aura-staging"
     NameTemplates:
-      Poster: "/{{LibraryTitle}}/{{TMDBID}}/poster"
-      Backdrop: "/{{LibraryTitle}}/{{TMDBID}}/background"
-      SeasonPoster: "/{{LibraryTitle}}/{{TMDBID}}/Season{{SeasonNumber}}"
-      SpecialSeasonPoster: "/{{LibraryTitle}}/{{TMDBID}}/Season00"
-      Titlecard: "/{{LibraryTitle}}/{{TMDBID}}/S{{SeasonNumber}}E{{EpisodeNumber}}"
+      Poster: "/{{LibraryTitle}}/{{FolderName}}/poster"
+      Backdrop: "/{{LibraryTitle}}/{{FolderName}}/background"
+      SeasonPoster: "/{{LibraryTitle}}/{{FolderName}}/Season{{SeasonNumber}}"
+      SpecialSeasonPoster: "/{{LibraryTitle}}/{{FolderName}}/Season00"
+      Titlecard: "/{{LibraryTitle}}/{{FolderName}}/S{{SeasonNumber}}E{{EpisodeNumber}}"
+      Logo: "/{{LibraryTitle}}/{{FolderName}}/logo"
+      SquareArt: "/{{LibraryTitle}}/{{FolderName}}/square"
+      SeasonBackdrop: "/{{LibraryTitle}}/{{FolderName}}/Season{{SeasonNumber}}_background"
+      SpecialSeasonBackdrop: "/{{LibraryTitle}}/{{FolderName}}/Season00_background"
+      CollectionPoster: "/{{LibraryTitle}}/{{Title}}/collection-poster"
+      CollectionBackdrop: "/{{LibraryTitle}}/{{Title}}/collection-backdrop"
+      CollectionLogo: "/{{LibraryTitle}}/{{Title}}/collection-logo"
+      CollectionSquareArt: "/{{LibraryTitle}}/{{Title}}/collection-square"
 ```
-`{{LibraryTitle}}` is the Plex library's name, which is how the script knows where to look the ID up. A top folder
+`{{LibraryTitle}}` is the Plex library's name, which is how the script knows which library to look in. A top folder
 named after one of the library's **root folders** works too (AURA's `{{LibraryFolderName}}`, e.g. `movies-4k` for
 `/data/movies-4k` in "4K Movies"), so a library with several root folders can be saved under any of them.
 
@@ -287,6 +315,8 @@ table shows the ZIP's defaults:
 | `[options] discord_webhook` | `kometa` | `kometa` = the first Discord webhook in Kometa's `run_end`, `error` or `changes`; `aura` = the webhook of AURA's own Discord notification (AURA Settings → Notifications), read from `aura_db` on every run, Kometa's if AURA has none; or a webhook URL; or `none` |
 | `[options] hold_hours` | `24` | hours an image that can't be placed stays in staging before it's moved to `replaced/<date>/Unplaced/`; `never` = keep retrying. Collection images waiting for their collection have no limit |
 | `[options] aura_collections` | `keep` | `delete` = delete the Plex collections AURA creates itself, so only Kometa's count. Needs `aura_db`; see [Collections AURA creates](#collections-aura-creates) |
+| `[options] episode_matching` | `on` | checks where each season/episode image belongs and holds [special cases](#special-cases-episodestxt); `off` = copy by number like before 1.7.0. Needs a TMDb API key |
+| `[tmdb] apikey` | Kometa's | TMDb API key for episode matching (and numeric collection names); read from Kometa's `tmdb: apikey` when not set |
 | `[options] collections` | `Collections` | folder under assets for collection images (must be in Kometa's `asset_directory`); `.` = the assets folder. needs AURA 1.1.0 or later, see [Collections](#collections-new-in-aura-110) |
 | `[libraries]` | empty | empty = every library AURA saves, into the asset subfolder of the same name. Otherwise `<Plex library> = <folder under assets>` per library: only those are handed off. An empty value is the assets folder itself |
 
@@ -352,6 +382,7 @@ Kometa picks the images up on its next run.
 | `--dry-run` | a full run that only logs what it would do: no copies, no deletions, no Discord posts, nothing saved |
 | `--once` | one run, then exit (useful as the Docker command, which otherwise loops) |
 | `--loop` | keeps running: one run every `INTERVAL` (default 15 minutes). `--loop --dry-run` keeps dry-running |
+| `--fix-episodes` | re-sorts season/episode images already in Kometa's folders the way `episodes.txt` says, and lists special cases that have no line yet. With `--dry-run` it only lists the moves. Needs `aura_db` and a TMDb key |
 | `--health` | exit code 0 if a run finished within 2 × `INTERVAL` + 5 minutes, else 1 (the Docker healthcheck) |
 | `--config FILE` | settings file (default: `HANDOFF_CONFIG`, else `aura-handoff.ini` next to the script) |
 | `--version` | prints the version |
@@ -366,6 +397,7 @@ docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run   
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py              # run now, don't wait for the schedule
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --health     # when the last run finished
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --version
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --fix-episodes --dry-run   # cards on the wrong episode
 docker logs aura-kometa-handoff --tail 50                                        # what it has done
 docker logs -f aura-kometa-handoff                                               # follow it live
 ```
@@ -482,6 +514,8 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | `HANDOFF_DISCORD_WEBHOOK` | `[options] discord_webhook` | `kometa` |
 | `HANDOFF_COLLECTIONS` | `[options] collections` | `Collections` |
 | `HANDOFF_AURA_COLLECTIONS` | `[options] aura_collections` | `keep` |
+| `HANDOFF_EPISODE_MATCHING` | `[options] episode_matching` | `on` |
+| `HANDOFF_TMDB_APIKEY` | `[tmdb] apikey` | from Kometa's config |
 | `HANDOFF_LIBRARIES` | `[libraries]`, as `Movies=Movies; 4K Movies=Movies` | *(every library)* |
 | `TZ` | time zone of the log | `UTC` |
 
@@ -497,6 +531,47 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | check everything again from scratch | stop it, delete `state.json`, start it (identical files aren't copied twice; reported problems are posted again) |
 | see what it remembers | `python3 -m json.tool state.json` in its data folder |
 | see what it did | `docker logs aura-kometa-handoff`, `aura-handoff.log`, or the Discord channel |
+
+## Special cases: episodes.txt
+
+MediUX sets are numbered like TMDb. Your library may number episodes differently: TVDB order (most anime), DVD
+order, or specials that are really regular episodes. Copied by number, a title card then lands on the wrong episode.
+Since 1.7.0 the hand-off checks every show whose season or episode images it hands off:
+
+- It looks each TMDb episode up in Plex: by its TMDb episode ID (Plex's own agent stores them), else by an air date
+  only one episode has, else by air date and title (anime libraries with the TVDB agent).
+- When every image belongs where its number says (almost every show), it's copied as before.
+- When they don't agree, or the set's title names an order ("DVD Order", "Absolute", "TVDB"…), the show is a
+  **special case**: its season and episode images wait in staging, with no time limit, and one Discord post shows
+  both layouts with Plex's episode titles. You decide with one line in **`episodes.txt`** in the data folder, read on
+  every run:
+
+```
+# <Library>/<folder name> [set <MediUX set ID>]: <how>; <cards> = <cards>; …
+TV Shows/Firefly (2002): number; S00E01-S00E03 = S01E12-S01E14
+Anime/Bleach (2004): tmdb
+TV Shows/Lois & Clark (1993) [set 12345]: number
+TV Shows/Some Show (2010): tmdb; Season00 = skip
+```
+
+| Part | Means |
+|---|---|
+| `number` | copy as numbered (the default when only mappings are given) |
+| `tmdb` | each image goes to the Plex episode it belongs to by TMDb; a season poster to the first Plex season holding that TMDb season's episodes |
+| `skip` | don't use the show's season/episode images at all |
+| `S00E01-S00E03 = S01E12-S01E14` | these images go there instead (same count on both sides; a range stays in one season; `S00E01-03` is short for the same) |
+| `Season01 = Season02` | a season poster (and its backdrop) goes to another season |
+| `S00E05 = skip` | don't use this image |
+| `[set 12345]` | the line only counts for that MediUX set (the number in the Discord post); another set for the show is asked about again |
+
+Why it can't simply be automatic: a set's numbering is whatever its creator chose. Firefly's "DVD Order" set puts the
+DVD-order cards on TMDb's slots, so its S01E01 is the pilot (TMDb's S01E11) and its three specials are episodes
+12–14. Neither "by number" nor "by TMDb" is right; only you can tell.
+
+**Cards already placed by an older version:** `--fix-episodes --dry-run` lists every special case among the shows you
+saved in AURA and, for shows with a line, the moves it would make; run it without `--dry-run` to move them. Only
+images at least as new as AURA's download of that set are moved (older ones are your own); anything they replace goes
+to `replaced/`.
 
 ## Collections (new in AURA 1.1.0)
 
@@ -571,13 +646,13 @@ two sets.
 
 Set `[paths] aura_db` to AURA's database (`AURA.db` in AURA's config folder) and, after an item's new images are
 handed off, the script reads which set each image type was saved from and what that set contains. Per type (poster,
-background, season posters, title cards):
+background, logo, square art, season posters and backdrops, title cards):
 
 | In AURA you… | Kometa's image of that type |
 |---|---|
-| chose it from a set | kept if the set has it, removed if not (e.g. `Season03` when the set has seasons 1-2) |
-| didn't choose it, and no saved set has it | removed: the new set doesn't cover it |
-| didn't choose it, but a saved set has it | kept: you left it out on purpose |
+| chose it from a set | kept if the set has it, removed if not (e.g. `Season03` when the set has seasons 1-2). Title cards: only in the seasons the set has title cards for, so a set for season 1 leaves your specials alone |
+| chose it, but no set has one yet (AURA's "Future" line) | kept until a set has one |
+| didn't choose it | kept: it isn't from that set (before 1.7.0 it was removed when no saved set had that type, so a poster-only set removed your background) |
 
 Removed images go to `replaced/<date>/` like replaced ones (kept 14 days). Never touched: items AURA has no saved
 set for, protected items and images, collections, items whose images are still waiting in staging, and items where

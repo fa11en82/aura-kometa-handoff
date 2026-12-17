@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.0 (2026-12-17)
+- **Special cases (episode matching):** before copying season and episode images, the hand-off checks where each one
+  belongs in Plex (TMDb episode ID; air date, and title, for anime libraries using the TVDB agent). Shows whose set
+  numbering doesn't match the library (DVD order, TVDB order, specials that are regular episodes) or whose set title
+  names an order wait in staging and are posted once to Discord with both layouts. One line in the new
+  `episodes.txt` says how they go (`number`, `tmdb`, `skip`, `S00E01-S00E03 = S01E12-S01E14`, `Season01 = Season02`,
+  optionally per MediUX set). Needs a TMDb API key (`[tmdb] apikey`, or Kometa's); TMDb episode lists are cached 7
+  days in `<data>/cache`. `episode_matching = off` copies by number as before.
+- `--fix-episodes` (with `--dry-run` to list): re-sorts cards an older version placed by number, for shows with an
+  `episodes.txt` line, and lists special cases without one.
+- **Folder-name staging:** a staging folder named after the item's media folder (AURA's `{{FolderName}}`) is used as
+  is. Editions by ID: `<TMDb ID>-<edition>` (or `<ID>-` for the item without one).
+- **New image types (AURA 1.1.2):** logo, square art and season backdrops for movies and shows, logo and square art
+  for collections, under Kometa's names (`logo`, `square`, `Season01_background`). AURA's thumb is left alone (Kometa
+  has no thumb asset). Staged `backdrop`, `clearlogo`, `square_art` are accepted as aliases.
+- **Leftovers:** only image types taken from a saved set are cleaned; a type selected but not in the set yet (AURA's
+  "Future" line) is kept; title cards only in the seasons the set covers. Before, a poster-only set removed the
+  existing background, and a title-card set the poster.
+- `--check` shows episode matching (TMDb answers) and `episodes.txt`.
+
 ## 1.6.0 (2026-12-16)
 - `discord_webhook = aura` (`HANDOFF_DISCORD_WEBHOOK=aura`): posts to AURA's own Discord channel, the webhook of
   AURA's enabled Discord notification, read from `aura_db` on every run (so a change in AURA is picked up); Kometa's
