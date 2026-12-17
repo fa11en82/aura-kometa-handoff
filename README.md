@@ -1,7 +1,5 @@
 # AURA → Kometa hand-off
 
-*A container designed to seamlessly transfer images auto-downloaded from AURA into your Kometa asset directory without generating image bloat.*
-
 `aura-kometa-handoff.py` lets you pick artwork in [AURA](https://github.com/mediux-team/aura) (MediUX posters,
 backgrounds, season posters and title cards) and keep it in **Kometa's asset folders**, so Kometa applies it and
 keeps applying it. It works with any Kometa setup that uses assets. It runs as its own small Docker container
