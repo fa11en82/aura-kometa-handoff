@@ -237,6 +237,9 @@ movie's or show's **folder on disk** (`{{FolderName}}`), the name Kometa uses; t
   its own images. **By TMDb ID** the script asks Plex which item has that ID; every folder with that ID gets the image.
   For editions by ID: `/{{LibraryTitle}}/{{TMDBID}}-{{Edition}}/poster` (the item without an edition gets `<ID>-`).
   Both kinds can be in staging at the same time, so switching templates needs nothing else.
+- AURA's own default names work too: `season1-backdrop` and `season-specials-backdrop` are read as `Season01_background`
+  and `Season00_background`. A template without a leading `/` still saves into staging (under the library's root folder
+  name and the item's folder). `--check` reads AURA's templates and flags any whose file names the hand-off can't place.
 - Logos, square art and season backdrops are new image types in AURA 1.1.2; Kometa uses them as `logo`, `square` and
   `Season01_background`. AURA's **thumb** has no Kometa asset, so it's left alone; don't select it, or leave its name.
 - Collections: use `{{LibraryTitle}}` (the library's name), not AURA's default `{{LibraryFolderName}}` (a folder on
