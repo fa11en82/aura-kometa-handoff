@@ -15,6 +15,7 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
 - [Commands](#commands): [options](#options), [one-off use](#one-off-use), [scheduled use](#scheduled-use),
   [environment variables](#environment-variables), [everyday tasks](#everyday-tasks)
 - [Special cases: episodes.txt](#special-cases-episodestxt)
+  - [Images AURA skips](#images-aura-skips)
 - [Collections (new in AURA 1.1.0)](#collections-new-in-aura-110): [waiting for a collection](#waiting-for-a-collection),
   [collections AURA creates](#collections-aura-creates)
 - [Protecting your own artwork](#protecting-your-own-artwork)
@@ -316,6 +317,7 @@ table shows the ZIP's defaults:
 | `[options] hold_hours` | `24` | hours an image that can't be placed stays in staging before it's moved to `replaced/<date>/Unplaced/`; `never` = keep retrying. Collection images waiting for their collection have no limit |
 | `[options] aura_collections` | `keep` | `delete` = delete the Plex collections AURA creates itself, so only Kometa's count. Needs `aura_db`; see [Collections AURA creates](#collections-aura-creates) |
 | `[options] episode_matching` | `on` | checks where each season/episode image belongs and holds [special cases](#special-cases-episodestxt); `off` = copy by number like before 1.7.0. Needs a TMDb API key |
+| `[options] fetch_skipped` | `on` | fetches the title cards and season images AURA [skips](#images-aura-skips) because Plex has no episode with that number, so they can be placed by TMDb; rechecked for Auto Download sets when Plex adds episodes. Needs `aura_db`, episode matching and a TMDb key |
 | `[tmdb] apikey` | Kometa's | TMDb API key for episode matching (and numeric collection names); read from Kometa's `tmdb: apikey` when not set |
 | `[options] collections` | `Collections` | folder under assets for collection images (must be in Kometa's `asset_directory`); `.` = the assets folder. needs AURA 1.1.0 or later, see [Collections](#collections-new-in-aura-110) |
 | `[libraries]` | empty | empty = every library AURA saves, into the asset subfolder of the same name. Otherwise `<Plex library> = <folder under assets>` per library: only those are handed off. An empty value is the assets folder itself |
@@ -515,6 +517,7 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | `HANDOFF_COLLECTIONS` | `[options] collections` | `Collections` |
 | `HANDOFF_AURA_COLLECTIONS` | `[options] aura_collections` | `keep` |
 | `HANDOFF_EPISODE_MATCHING` | `[options] episode_matching` | `on` |
+| `HANDOFF_FETCH_SKIPPED` | `[options] fetch_skipped` | `on` |
 | `HANDOFF_TMDB_APIKEY` | `[tmdb] apikey` | from Kometa's config |
 | `HANDOFF_LIBRARIES` | `[libraries]`, as `Movies=Movies; 4K Movies=Movies` | *(every library)* |
 | `TZ` | time zone of the log | `UTC` |
@@ -572,6 +575,20 @@ DVD-order cards on TMDb's slots, so its S01E01 is the pilot (TMDb's S01E11) and 
 saved in AURA and, for shows with a line, the moves it would make; run it without `--dry-run` to move them. Only
 images at least as new as AURA's download of that set are moved (older ones are your own); anything they replace goes
 to `replaced/`.
+
+
+### Images AURA skips
+
+AURA saves a title card only when Plex has an episode with exactly that number (season images likewise). When Plex
+splits one TMDb season in two (common for anime), the cards of the second part are never saved, and AURA doesn't say
+so. With `fetch_skipped = on` (the default) the hand-off reads the saved set from AURA's database and fetches those
+images from MediUX's public image host (`img.mediux.io`, the same files AURA downloads, in AURA's Download Quality)
+into staging under their TMDb numbers. From there they go the usual way: a special case until `episodes.txt` says
+how, then placed. Only images whose episode Plex has under some number are fetched.
+
+A set is checked each time AURA downloads it. When a set with **Auto Download** on in AURA had skipped images, it's
+checked again on every run: when Plex gets new episodes, their cards follow (TMDb's episode list is refreshed first).
+Each image is fetched once, again only if MediUX updates it.
 
 ## Collections (new in AURA 1.1.0)
 
