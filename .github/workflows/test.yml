@@ -20,6 +20,40 @@ jobs:
           python -m py_compile aura-kometa-handoff.py
           python aura-kometa-handoff.py --version
           python aura-kometa-handoff.py --help > /dev/null
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: A real run on Windows (stray image, 24 h hold, health, lock, .bat)
+        shell: pwsh
+        env:
+          HANDOFF_PLEX_URL: http://127.0.0.1:9      # nothing listens: Plex isn't needed for this test
+          HANDOFF_PLEX_TOKEN: test
+          HANDOFF_DISCORD_WEBHOOK: none
+        run: |
+          $t = Join-Path $env:RUNNER_TEMP "h"
+          New-Item -ItemType Directory -Force "$t\staging\random", "$t\assets", "$t\data" | Out-Null
+          [IO.File]::WriteAllBytes("$t\staging\random\foo.jpg", [byte[]](255, 216, 1, 2))
+          (Get-Item "$t\staging\random\foo.jpg").LastWriteTime = (Get-Date).AddHours(-1)
+          $env:HANDOFF_STAGING = "$t\staging"; $env:HANDOFF_ASSETS = "$t\assets"; $env:HANDOFF_DATA = "$t\data"
+          python aura-kometa-handoff.py --once
+          if ($LASTEXITCODE -ne 0) { throw "run 1 failed" }
+          $st = Get-Content "$t\data\state.json" -Raw | ConvertFrom-Json
+          if ($st.reported -notcontains "random/foo.jpg") { throw "stray not reported as random/foo.jpg: $($st.reported)" }
+          $st.reported_at."random/foo.jpg" = 1
+          $st | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 "$t\data\state.json"
+          python aura-kometa-handoff.py --once
+          if (Test-Path "$t\staging\random\foo.jpg") { throw "not moved out of staging after the hold" }
+          if (-not (Get-ChildItem "$t\data\replaced\*\Unplaced\random - foo*")) { throw "not in replaced\<date>\Unplaced" }
+          python aura-kometa-handoff.py --health
+          if ($LASTEXITCODE -ne 0) { throw "health failed" }
+          python -c "import msvcrt, os, subprocess, sys; f = open(os.path.join(os.environ['HANDOFF_DATA'], '.lock'), 'a+'); f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); r = subprocess.run([sys.executable, 'aura-kometa-handoff.py', '--once'], capture_output=True, text=True); print('run while locked:', r.returncode, repr(r.stdout)); sys.exit(0 if r.returncode == 0 and not r.stdout.strip() else 1)"
+          if ($LASTEXITCODE -ne 0) { throw "lock not respected" }
+          cmd /c aura-handoff.bat --version
+          if ($LASTEXITCODE -ne 0) { throw ".bat failed" }
   docker:
     runs-on: ubuntu-latest
     steps:

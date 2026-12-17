@@ -7,7 +7,7 @@ backgrounds, season posters and title cards) and keep it in **Kometa's asset fol
 keeps applying it. It works with any Kometa setup that uses assets. It runs as its own small Docker container
 (`ghcr.io/fa11en82/aura-kometa-handoff`), or as a plain Python script.
 
-- [Install](#install): [Docker](#docker-recommended), [without Docker](#without-docker)
+- [Install](#install): [Docker](#docker-recommended), [without Docker](#without-docker), [Windows](#windows)
 - [Why I made it](#why-i-made-it)
 - [How it works](#how-it-works)
 - [What you need](#what-you-need)
@@ -49,7 +49,7 @@ tags `latest`, `1.5`, `1.5.0`.
 
 | What | Link |
 |---|---|
-| **Everything in one ZIP** (script, settings example, this README) | [aura-kometa-handoff.zip](https://github.com/fa11en82/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip) |
+| **Everything in one ZIP** (script, settings example, Windows launcher, this README) | [aura-kometa-handoff.zip](https://github.com/fa11en82/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip) |
 | **Just the script** | [aura-kometa-handoff.py](https://github.com/fa11en82/aura-kometa-handoff/raw/main/aura-kometa-handoff.py), right-click → *Save link as* |
 
 Python 3.8 or newer, nothing else to install. For example into Kometa's config folder, to run it inside Kometa's
@@ -62,6 +62,32 @@ cp aura-handoff/aura-handoff.ini.example aura-handoff/aura-handoff.ini
 ```
 To update, download it again: your `aura-handoff.ini`, `protected.txt` and state aren't in the ZIP, so they're kept.
 Each [release](https://github.com/fa11en82/aura-kometa-handoff/releases) has the ZIP and its changes.
+
+### Windows
+
+The script runs on Windows too (Plex, AURA and Kometa can be anywhere it can reach).
+- **Docker Desktop:** use the [Docker setup](#docker-recommended) with Windows folders on the left, e.g.
+  `C:/AURA/staging:/aura-staging` and `C:/Kometa/config:/kometa`. Leave out the `user:` line.
+- **Without Docker:**
+  1. Install Python 3 from [python.org](https://www.python.org/downloads/windows/) (it installs the `py` launcher).
+  2. Unzip [aura-kometa-handoff.zip](https://github.com/fa11en82/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip),
+     for example to `C:\AURA\aura-handoff`.
+  3. Copy `aura-handoff.ini.example` to `aura-handoff.ini` and set your folders, for example:
+     ```ini
+     [paths]
+     staging = C:\AURA\staging
+     assets = C:\Kometa\config\assets
+     kometa_config = C:\Kometa\config\config.yml
+     ```
+     If AURA runs in Docker Desktop, `staging` is the Windows folder you mapped to AURA's save path.
+  4. Test it in a Command Prompt in that folder: `aura-handoff.bat --check`, then `aura-handoff.bat --dry-run`.
+  5. Run it every 15 minutes with Task Scheduler. In a Command Prompt:
+     ```
+     schtasks /Create /TN "AURA hand-off" /SC MINUTE /MO 15 /TR "\"C:\AURA\aura-handoff\aura-handoff.bat\""
+     ```
+     `aura-handoff.bat` without arguments runs it once and adds the output to `aura-handoff.log` next to it. To stop
+     the window flashing up, open the task in Task Scheduler and choose *Run whether user is logged on or not*.
+     Or leave a window open with `py -3 aura-kometa-handoff.py --loop`.
 
 ## Why I made it
 

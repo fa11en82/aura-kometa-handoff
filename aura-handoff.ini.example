@@ -2,6 +2,14 @@
 # Every line is optional: the values shown are the defaults. Paths are as the script sees them
 # (inside the container if you run it in one).
 
+# Windows: use your own paths, for example (backslashes are fine, no quotes):
+#   staging = C:\AURA\staging
+#   assets = C:\Kometa\config\assets
+#   kometa_config = C:\Kometa\config\config.yml
+#   aura_db = C:\AURA\config\AURA.db
+# In the Docker image the defaults are /aura-staging, /kometa/assets, /kometa/config.yml and /data, and every
+# setting can also be an environment variable: HANDOFF_<SETTING> (see README.md).
+
 [paths]
 # Where AURA saves images: the folder you set as AURA's "Save images locally" path
 staging = /aura-staging
