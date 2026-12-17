@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-12-16)
+- `discord_webhook = aura` (`HANDOFF_DISCORD_WEBHOOK=aura`): posts to AURA's own Discord channel, the webhook of
+  AURA's enabled Discord notification, read from `aura_db` on every run (so a change in AURA is picked up); Kometa's
+  webhook if AURA has none. `--check` shows where the webhook comes from.
+
 ## 1.5.0 (2026-12-16): its own repo and Docker image
 - Docker image `ghcr.io/fa11en82/aura-kometa-handoff` (amd64, arm64): runs every `INTERVAL` (default 15 minutes),
   stops straight away on `docker stop`, healthcheck (unhealthy when no run finished for two intervals).
