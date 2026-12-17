@@ -55,7 +55,7 @@ Use your own folders on the left. With Kometa's usual layout (`config.yml` and `
 all the setup it needs; [step 1](#1-set-up-aura-to-save-images) sets up AURA. A fuller example with the optional
 settings is in [docker-compose.example.yml](docker-compose.example.yml). Logs: `docker logs aura-kometa-handoff`.
 The container is marked unhealthy if no run has finished for two intervals. Images: `linux/amd64` and `linux/arm64`;
-tags `latest`, `1.6`, `1.6.0`.
+tags `latest`, `1.6`, `1.6.0`. The same image is on Docker Hub as `fa11en82/aura-kometa-handoff`.
 
 ### Without Docker
 
