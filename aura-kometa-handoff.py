@@ -65,7 +65,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
@@ -1287,6 +1287,19 @@ def fix_episodes(s, dry_run):
     import sqlite3
     plex = Plex(s); folders = Folders(plex); eps = Episodes(s, plex); rules = load_episode_rules(s)
     prot = load_protected(s)
+    lock = None
+    for _ in range(120):                                  # the regular run moves assets and writes state.json too
+        lock = take_lock(os.path.join(s.data, ".lock"))
+        if lock is not None:
+            break
+        time.sleep(5)
+    if lock is None:
+        sys.exit("--fix-episodes: a hand-off run has been busy for 10 minutes; try again later")
+    try:
+        with open(s.state, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
     c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
     try:
         rows = c.execute("select i.library_title, i.tmdb_id, max(i.last_downloaded) from SavedItems i where "
@@ -1330,7 +1343,15 @@ def fix_episodes(s, dry_run):
                 # where each image is now (copied by number) -> where it belongs; through temporary names, so
                 # swaps and shifts don't overwrite each other
                 plan, cutoff = [], since.get((lib, tm))
+                done_at = (state.get("epmapped") or {}).get(f"{lib}|{tm}")
+                if done_at and cutoff and done_at >= cutoff:
+                    log(f"{lib}/{folder}: already placed by its episodes.txt line after AURA's last download; left as is")
+                    continue
                 for a, b in sorted(moves):
+                    hit = protected_by(prot, lib, f"{folder}_{card_name(a)}") or protected_by(prot, lib, f"{folder}_{card_name(b)}")
+                    if hit:
+                        log(f"left {lib}/{folder}_{card_name(a)}: protected ({hit})")
+                        continue
                     sdir, sstem = target(s, libdir, folder, card_name(a))
                     src = old_versions(sdir, sstem)
                     if not src:
@@ -1345,7 +1366,7 @@ def fix_episodes(s, dry_run):
                     log(f"{'would move' if dry_run else 'moving'} {relpath(src, s.assets)} -> "
                         f"{relpath(os.path.join(tdir, tstem + os.path.splitext(src)[1]), s.assets)}")
                 if dry_run:
-                    continue
+                    moved += len(plan); continue
                 temps = []
                 for i, (src, dst) in enumerate(plan):
                     tmp = os.path.join(os.path.dirname(src), f".aura-fix-{os.getpid()}-{i}{os.path.splitext(src)[1]}")
@@ -1358,6 +1379,13 @@ def fix_episodes(s, dry_run):
                     os.makedirs(tdir, exist_ok=True)
                     os.replace(tmp, os.path.join(tdir, tstem + os.path.splitext(tmp)[1]))
                     _index.clear(); moved += 1
+                state.setdefault("epmapped", {})[f"{lib}|{tm}"] = time.time()
+                for k in [k for k in state.get("skipped", {}) if k.startswith(f"{lib}|{tm}|")]:
+                    state["skipped"].pop(k)               # the next run fetches the images AURA skipped (fetch_skipped)
+    if moved and not dry_run:
+        write_text(s.state + ".tmp", json.dumps(state, indent=1))
+        os.replace(s.state + ".tmp", s.state)
+    lock.close()
     log(f"--fix-episodes: {moved} image(s) {'would be ' if dry_run else ''}moved"
         + (f"; {specials} special case(s) without an episodes.txt line (listed above)" if specials else ""))
     return 0
@@ -1687,6 +1715,8 @@ def run(a):
                 special.append((show, info, reld, sig))
         elif any(v != c for c, v in mp.items()) and tm:
             epmaps[(lib, tm)] = {plan_key(c): (plan_key(v) if v else None) for c, v in mp.items()}
+            if not a.dry_run:
+                state.setdefault("epmapped", {})[f"{lib}|{tm}"] = time.time()
             for c, v in sorted(mp.items()):
                 if v != c:
                     log(f"{lib}/{names[0]}: {card_name(c)} -> {card_name(v) if v else 'not used'} (episodes.txt)")

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 (2026-12-16)
+
+- `--fix-episodes` leaves images listed in `protected.txt` alone (it would have moved a hand-made card on a protected episode), and skips a show the hand-off already placed through its `episodes.txt` line since AURA's last download, so running it twice can't shift cards again.
+- `--fix-episodes` holds the run lock (no overlap with a scheduled run), its dry-run count matches the moves it lists, and a re-sorted show is checked again for images AURA skipped, which the next run fetches.
+
 ## 1.7.0 (2026-12-16)
 
 - AURA's default season background names (`season1-backdrop`, `season-specials-backdrop`) are accepted; `--check` flags AURA name templates the hand-off can't read.
