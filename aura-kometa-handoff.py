@@ -695,8 +695,15 @@ def episode_plan(s, eps, rules, lib, folder, tmdb, item, cards):
             ident = eps.identity(item["ratingKey"], tmdb) if (eps and tmdb and item and item.get("type") == "show") else {}
         return ident
     def season_of(n):
-        """Plex season(s) holding TMDb season n's episodes"""
-        return sorted({p[0] for (a, b), p in identity().items() if a == n})
+        """the Plex season(s) holding TMDb season n's episodes: those with at least a fifth of them (a stray episode
+        or two doesn't move a season); specials (Season00) stay specials: their episodes scatter on both sides"""
+        if n == 0:
+            return [0]
+        got = [p[0] for (a, b), p in identity().items() if a == n]
+        if not got:
+            return []
+        main = sorted({x for x in set(got) if got.count(x) >= 0.2 * len(got)})
+        return main or sorted(set(got))
     if rule:
         sid, mode, mapping, ln = rule
         out = {}
