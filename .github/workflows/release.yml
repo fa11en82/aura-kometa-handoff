@@ -1,7 +1,16 @@
+# On a v* tag: the image to GHCR and Docker Hub (amd64, arm64) and the ZIP on a GitHub release.
+# Docker Hub needs, under Settings > Secrets and variables > Actions:
+#   secret   DOCKERHUB_TOKEN     a Docker Hub personal access token with Read & Write access
+#   variable DOCKERHUB_USERNAME  optional; defaults to the GitHub account name
+# Without the secret, Docker Hub is skipped (GHCR and the ZIP still go out); add it and re-run the release.
 name: release
 on:
   push:
     tags: ["v*"]
+
+env:
+  DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
+  HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' }}
 
 permissions:
   contents: write     # the GitHub release with the ZIP
@@ -25,10 +34,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@v3
+        if: env.HAS_DOCKERHUB == 'true'
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Docker Hub skipped (no DOCKERHUB_TOKEN secret)
+        if: env.HAS_DOCKERHUB != 'true'
+        run: echo "::warning::No DOCKERHUB_TOKEN secret, so the image goes to GHCR only. Add the secret and re-run this release."
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: |
+            ghcr.io/${{ github.repository }}
+            ${{ env.HAS_DOCKERHUB == 'true' && format('docker.io/{0}/aura-kometa-handoff', env.DOCKERHUB_USER) || '' }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -50,3 +69,4 @@ jobs:
         with:
           files: aura-kometa-handoff.zip
           generate_release_notes: true
+          overwrite_files: true          # a re-run (e.g. after adding DOCKERHUB_TOKEN) replaces the ZIP
