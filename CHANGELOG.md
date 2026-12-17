@@ -1,6 +1,9 @@
 # Changelog
 
 ## 1.7.0 (2026-12-17)
+
+- **Images AURA skips** (`fetch_skipped`, on): AURA saves a title card only when Plex has an episode with that number, so shows Plex splits differently (anime) lost cards. The hand-off fetches them from MediUX under their TMDb numbers; Auto Download sets are rechecked when Plex adds episodes.
+- Episode matching fills a single unmatched episode between two matched neighbours (an air date off by a week).
 - **Special cases (episode matching):** before copying season and episode images, the hand-off checks where each one
   belongs in Plex (TMDb episode ID; air date, and title, for anime libraries using the TVDB agent). Shows whose set
   numbering doesn't match the library (DVD order, TVDB order, specials that are regular episodes) or whose set title

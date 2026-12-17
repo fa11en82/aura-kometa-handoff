@@ -175,6 +175,8 @@ class Settings:
         self.tmdb_key_setting = g("tmdb", "apikey") or os.environ.get("HANDOFF_TMDB_APIKEY", "").strip()
         em = g("options", "episode_matching", "on").lower()
         self.episode_matching = em not in ("off", "no", "false", "0")
+        fs = g("options", "fetch_skipped", "on").lower()
+        self.fetch_skipped = fs not in ("off", "no", "false", "0")
         self.replaced = os.path.join(self.data, "replaced")
         self._kometa = None
 
@@ -1141,6 +1143,127 @@ def aura_time(v):
     except (TypeError, ValueError):
         return None
 
+# ------------------------------------------------------------------------------------------ skipped images
+MEDIUX_IMG = "https://img.mediux.io/assets"
+SKIP_NEW_WINDOW = 86400   # first run: only sets AURA downloaded in the last day are checked, older ones are noted as seen
+
+
+def fetch_skipped(s, state, folders, dry_run, now):
+    """AURA saves a title card or season image only when Plex has an episode or season with that exact number, and
+    drops the rest without a word. When Plex numbers a show differently (one TMDb season split in two, ...), fetch
+    those images from MediUX into staging under their TMDb numbers, so episode matching / episodes.txt place them.
+    A set is checked when AURA downloads it; a set with AURA's Auto Download on that had skipped images is checked
+    again every run, so images for episodes Plex adds later follow. Returns (folders, [(show, count)])."""
+    if not (s.fetch_skipped and s.episode_matching and s.aura_db and s.tmdb_key()):
+        return folders, []
+    import sqlite3
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+    try:
+        cols = {r[1] for r in c.execute("pragma table_info(SavedItems)")}
+        sb = "i.season_backdrop_selected" if "season_backdrop_selected" in cols else "0"
+        ad = "i.autodownload" if "autodownload" in cols else "0"
+        rows = c.execute(f"select i.tmdb_id, i.library_title, i.poster_set_id, p.set_id, i.last_downloaded, {ad}, "
+                         f"i.season_poster_selected, {sb}, i.titlecard_selected from SavedItems i join PosterSets p "
+                         f"on p.id = i.poster_set_id where i.season_poster_selected or {sb} or i.titlecard_selected"
+                         ).fetchall()
+        q = c.execute("select value from Config where key like '%Mediux.DownloadQuality'").fetchone()
+        optimized = (q[0] if q else "").strip('"') == "optimized"
+    except Exception as e:
+        c.close()
+        log(f"checking AURA's saved sets for skipped images failed ({type(e).__name__}: {e})")
+        return folders, []
+    first = "skipped" not in state
+    seen = state.setdefault("skipped", {})   # "lib|tmdb|set" -> {last, n (Plex episodes), ids (fetched), track}
+    todo = []
+    for tmdb, lib, psid, set_id, last, auto, sp, sbk, tc in rows:
+        key = f"{lib}|{tmdb}|{set_id}"
+        ent = seen.get(key) or {}
+        changed = ent.get("last") != last
+        if not changed and not (auto and ent.get("track")):
+            continue
+        t = aura_time(last)
+        if t is None or now - t < 60:
+            continue                                      # AURA is still downloading the set: next run
+        if (first and now - t > SKIP_NEW_WINDOW) or s.library_dir(lib) is None:
+            seen[key] = {"last": last}; continue
+        kinds = [k for k, on in (("season_poster", sp), ("season_backdrop", sbk), ("titlecard", tc)) if on]
+        todo.append((key, ent, changed, last, tmdb, lib, psid, kinds))
+    out, eps = [], None
+    for key, ent, changed, last, tmdb, lib, psid, kinds in todo:
+        try:
+            folders = folders or Folders(Plex(s))
+            eps = eps or Episodes(s, folders.plex)
+            its = [it for it in folders.items(lib, tmdb) if it.get("type") == "show"]
+            if len(its) != 1:
+                seen[key] = {"last": last}; continue      # not a show in Plex (or twice): nothing to fetch
+            it = its[0]
+            have = {(p["s"], p["e"]) for p in eps.plex_eps(it["ratingKey"])}
+            if not changed and len(have) == ent.get("n"):
+                continue                                  # Auto Download show, no new episodes in Plex
+            if not changed:                               # Plex has new episodes: TMDb's list may be newer too
+                try:
+                    os.remove(os.path.join(s.data, "cache", f"tmdb-tv-{tmdb}.json"))
+                except OSError:
+                    pass
+                eps.tmdb_cache.pop(str(tmdb), None)
+            seasons = {a for a, b in have}
+            imgs = c.execute("select image_id, image_type, image_season_number, image_episode_number, image_extension, "
+                             "image_last_updated from ImageFiles where poster_set_id = ? and item_tmdb_id = ? and "
+                             "image_type in (%s)" % ",".join("?" * len(kinds)), (psid, str(tmdb), *kinds)).fetchall()
+            miss = [r for r in imgs if r[2] is not None and (
+                (r[1] == "titlecard" and r[3] is not None and (r[2], r[3]) not in have) or
+                (r[1] != "titlecard" and r[2] not in seasons))]
+            done = set(ent.get("ids", [])) if not changed or ent.get("last") else set()
+            got = []
+            if miss:
+                idt = eps.identity(it["ratingKey"], str(tmdb))
+                for iid, typ, sn, en, ext, upd in miss:
+                    sig = f"{iid}@{upd}"
+                    if sig in done:
+                        continue                          # fetched before and unchanged on MediUX
+                    if typ == "titlecard":
+                        if (sn, en) not in idt:
+                            continue                      # not in Plex (yet): tried again when Plex adds episodes
+                        name = f"S{sn:02d}E{en:02d}"
+                    else:
+                        if not any(a == sn for a, b in idt):
+                            continue
+                        name = f"Season{sn:02d}" + ("_background" if typ == "season_backdrop" else "")
+                    url = (f"{MEDIUX_IMG}/jpg/{iid}.jpg" if optimized or not ext
+                           else f"{MEDIUX_IMG}/original/{iid}.{ext.lstrip('.').lower()}")
+                    got.append((name, url, sig))
+            show = f"{lib}/{tmdb}"
+            if got and dry_run:
+                log(f"dry run: would fetch {len(got)} image(s) AURA skipped for {show} (Plex numbers them differently)")
+            elif got:
+                d = os.path.join(s.staging, lib, str(tmdb))
+                os.makedirs(d, exist_ok=True)
+                n = 0
+                for name, url, sig in got:
+                    dst = os.path.join(d, name + os.path.splitext(url)[1])
+                    if not any(os.path.exists(os.path.join(d, name + e)) for e in IMG_EXT):
+                        req = urllib.request.Request(url, headers={"User-Agent": f"aura-kometa-handoff/{VERSION}"})
+                        with urllib.request.urlopen(req, timeout=60) as r:
+                            data = r.read()
+                        with open(dst + ".part", "wb") as f:
+                            f.write(data)
+                        os.replace(dst + ".part", dst)
+                        os.utime(dst, (now - 120, now - 120))   # complete: no need to wait for the age check
+                        n += 1
+                    done.add(sig)
+                if n:
+                    log(f"fetched {n} image(s) AURA skipped for {show} (Plex numbers them differently)")
+                    out.append((show, n))
+            if not dry_run:
+                seen[key] = {"last": last, "n": len(have), "ids": sorted(done), "track": bool(miss)}
+        except SystemExit:
+            raise
+        except Exception as e:
+            log(f"fetching skipped images for {lib}/{tmdb} failed ({type(e).__name__}: {e}); trying again next run")
+    c.close()
+    return folders, out
+
+
 # ------------------------------------------------------------------------------------------ --fix-episodes
 def fix_episodes(s, dry_run):
     """re-sort season/episode images already in Kometa's folders (copied by number by an older version) the way
@@ -1401,6 +1524,11 @@ def run(a):
             aura_removed = remove_aura_collections(s, folders.plex, prot, a.dry_run)
         except Exception as e:
             log(f"removing AURA's collections failed ({type(e).__name__}: {e})")
+
+    try:
+        folders, fetched = fetch_skipped(s, state, folders, a.dry_run, now)
+    except Exception as e:
+        log(f"fetching skipped images failed ({type(e).__name__}: {e})"); fetched = []
 
     def is_coll_file(f):
         b = os.path.splitext(f)[0]

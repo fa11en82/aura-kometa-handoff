@@ -59,6 +59,11 @@ collections = Collections
 # (in the data folder). off = copy by number. Needs a TMDb API key: [tmdb] apikey below, or Kometa's.
 episode_matching = on
 
+# AURA saves a title card only when Plex has an episode with that number. on = fetch the ones it skipped (Plex
+# numbers the show differently) from MediUX so they can be placed by TMDb; for Auto Download sets also when Plex
+# adds episodes. Needs aura_db and episode matching.
+fetch_skipped = on
+
 [libraries]
 # <Plex library name> = <folder under assets>. Leave this section empty to hand off every library that AURA
 # saves, each into the asset subfolder of the same name.
