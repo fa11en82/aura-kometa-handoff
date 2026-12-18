@@ -4,8 +4,8 @@ Hands the MediUX artwork you pick in [AURA](https://github.com/mediux-team/aura)
 [Kometa](https://kometa.wiki)'s asset folders, under the names Kometa looks for, so Kometa keeps your choices
 instead of putting its own assets back over them.
 
-AURA saves each image by TMDb ID. Every 15 minutes this container asks Plex which item has that ID and what its
-folder is called, and copies the image to that name (`Alien (1979).jpg`, `Season01.jpg`, …). It also handles
+AURA saves each image under the item's folder name (or its TMDb ID, which this container looks up in Plex). Every
+15 minutes it copies the images to the names Kometa looks for (`Alien (1979).jpg`, `Season01.jpg`, …). It also handles
 collection images (waiting until Kometa has made the collection), leftovers from an older set, and Plex
 collections AURA creates. Anything it replaces is kept 14 days, and problems are posted to Discord once.
 
@@ -29,8 +29,8 @@ services:
       - /srv/aura-kometa-handoff:/data          # its own files (state, protected.txt, replaced/, settings)
 ```
 
-In AURA, turn on **Save images locally** with names by TMDb ID (the
-[setup steps](https://github.com/fa11en82/aura-kometa-handoff#1-set-up-aura-to-save-images) show the templates). Then:
+In AURA, turn on **Save images locally** with the name templates from the
+[setup steps](https://github.com/fa11en82/aura-kometa-handoff#1-set-up-aura-to-save-images). Then:
 
 ```
 docker compose up -d aura-kometa-handoff
@@ -38,6 +38,10 @@ docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check     
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run   # what it would do
 docker logs aura-kometa-handoff
 ```
+
+Title cards for shows your library numbers differently (DVD order, anime in TVDB order, specials filed as regular
+episodes) wait for one line in `episodes.txt` instead of landing on the wrong episode. The README has
+[step-by-step help and worked examples](https://github.com/fa11en82/aura-kometa-handoff#special-cases-episodestxt).
 
 ## Tags
 

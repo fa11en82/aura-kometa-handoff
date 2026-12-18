@@ -14,8 +14,9 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
   [3. settings](#3-settings), [4. test](#4-test-it), [5. schedule](#5-how-often-it-runs)
 - [Commands](#commands): [options](#options), [one-off use](#one-off-use), [scheduled use](#scheduled-use),
   [environment variables](#environment-variables), [everyday tasks](#everyday-tasks)
-- [Special cases: episodes.txt](#special-cases-episodestxt)
-  - [Images AURA skips](#images-aura-skips)
+- [Special cases: episodes.txt](#special-cases-episodestxt): [the message](#what-the-message-looks-like),
+  [step by step](#deciding-what-to-write-step-by-step), [the line](#the-line-part-by-part),
+  [worked examples](#worked-examples), [images AURA skips](#images-aura-skips)
 - [Collections (new in AURA 1.1.0)](#collections-new-in-aura-110): [waiting for a collection](#waiting-for-a-collection),
   [collections AURA creates](#collections-aura-creates)
 - [Protecting your own artwork](#protecting-your-own-artwork)
@@ -25,12 +26,33 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
 
 ## Quick start
 
-1. In AURA, turn on **Save images locally** with the [name templates below](#1-set-up-aura-to-save-images).
-2. Add the [container](#docker-recommended) to your compose file: AURA's save folder at `/aura-staging`, Kometa's
-   config folder at `/kometa`, a folder of its own at `/data`.
-3. `docker compose up -d aura-kometa-handoff`, then
-   `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check` until every line says `ok`.
-4. Pick artwork in AURA. Within 15 minutes it's in Kometa's asset folders; Kometa applies it on its next run.
+New to this? These steps take about 15 minutes. Each one says what you should see before going on.
+
+1. **Tell AURA to save the images it applies.** In AURA's settings, turn on *Save images locally*. Path: a
+   folder AURA can write to (for example `/aura-staging` inside AURA's container). Name templates: copy them from the
+   [table in step 1](#1-set-up-aura-to-save-images) (the left column, `{{FolderName}}`).
+   *You should see:* after you save any poster in AURA, a file such as `Movies/Alien (1979)/poster.jpg` in that folder.
+2. **Add the container.** Copy the [compose example](#docker-recommended) and change the three folders on the left:
+   AURA's save folder → `/aura-staging`, Kometa's config folder (the one with `config.yml`) → `/kometa`, and an empty
+   folder of its own → `/data`. Set `user:` to the owner of your Kometa assets (`ls -ln` shows the numbers).
+3. **Start it and check it:**
+   ```
+   docker compose up -d aura-kometa-handoff
+   docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check
+   ```
+   *You should see:* every line `ok` (or `..` for information). A line marked `FIX` says what to change; change it and
+   run `--check` again.
+4. **Watch a dry run:** `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run`.
+   *You should see:* `would copy Movies/Alien (1979)/poster.jpg -> Movies/Alien (1979).jpg` for each image in staging.
+   Nothing is changed yet.
+5. **Let it run.** It runs by itself every 15 minutes (`docker logs aura-kometa-handoff` shows `copied …`). Kometa
+   applies the new assets on its next run.
+
+That's all most people need. Two things can come up later:
+- **A show waits with "special case, waiting for episodes.txt".** Its title cards are numbered differently from your
+  Plex library; one line in `episodes.txt` fixes it. See [Special cases](#special-cases-episodestxt), which has
+  [worked examples](#worked-examples) for the usual situations.
+- **Your own artwork must never be replaced:** add it to [`protected.txt`](#protecting-your-own-artwork).
 
 No Docker? The same script runs with plain Python on Linux, macOS and [Windows](#windows).
 
@@ -548,9 +570,52 @@ Since 1.7.0 the hand-off checks every show whose season or episode images it han
   only one episode has, else by air date and title (anime libraries with the TVDB agent).
 - When every image belongs where its number says (almost every show), it's copied as before.
 - When they don't agree, or the set's title names an order ("DVD Order", "Absolute", "TVDB"…), the show is a
-  **special case**: its season and episode images wait in staging, with no time limit, and one Discord post shows
-  both layouts with Plex's episode titles. You decide with one line in **`episodes.txt`** in the data folder, read on
-  every run:
+  **special case**: its season and episode images wait in staging, with no time limit, and one Discord post (and the
+  log) shows both layouts with Plex's episode titles. You decide with one line in **`episodes.txt`** in the data
+  folder (`/data/episodes.txt` in Docker, so the `/data` folder on your host), read on every run.
+
+Nothing is lost while a show waits: its images stay in staging until you add a line, and the rest of the run goes on.
+
+### What the message looks like
+
+```
+special case, waiting for episodes.txt: Anime/Ghost Stories (2000) (14 image(s) belong to a different Plex episode or season than their number says)
+  Anime/Ghost Stories (2000): by number S00E03 (not in Plex)  |  by TMDb episode S00E01 “The Headless Horsemen! Curse of Death”
+  Anime/Ghost Stories (2000): by number S01E03 “The Curtain is Raised! The Cursed School Arts Festival: Kutabe”  |  by TMDb episode S01E04 “Requiem from the Dead: Elise”
+  Anime/Ghost Stories (2000): by number S01E04 “Requiem from the Dead: Elise”  |  by TMDb episode S01E05 “The Bloody School Sports Festival: Datto”
+```
+Each line is one image: on the left the Plex episode it would go to **by number** (with Plex's title, or
+`not in Plex`), on the right the Plex episode it belongs to **by TMDb** (with its title). Only images where the two
+differ are listed. Here the cards' own titles on MediUX match the left side for the regular episodes and the right
+side for the special, which gives the line in the [Ghost Stories example](#worked-examples).
+
+### Deciding what to write, step by step
+
+1. **Read the titles.** Open the set on MediUX (or in AURA) and compare the cards' episode titles with the two sides.
+   Right side matches → `tmdb`. Left side matches → `number`. A mix → `number` (or `tmdb`) plus a mapping for the
+   odd ones out.
+2. **Check with your files** when you're not sure: list the show's episodes in Plex or on disk and compare a few
+   titles with the set's cards on MediUX.
+3. **Write the line** in `episodes.txt`:
+   ```
+   Anime/Ghost Stories (2000): number; S00E03 = S00E01
+   ```
+   The part before `:` is the Plex library name and the show's folder name, exactly as the message shows them.
+4. **Dry-run it** and read where every card would go:
+   ```
+   docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run
+   ```
+   You'll see `Anime/Ghost Stories (2000): S00E03 -> S00E01 (episodes.txt)` for each card that goes somewhere other
+   than its number, and `would copy … -> …` for each file. `tmdb` matches by air date and title, which can go wrong
+   (see [Ghost Stories](#tmdb-guesses-wrong-ghost-stories) below), so look at the moves before
+   going on.
+5. **Let it run**, or run it now without `--dry-run`. The waiting images go in; anything they replace goes to
+   `replaced/` for 14 days.
+
+To change your mind later, edit the line; images already placed are moved with `--fix-episodes`
+(see [below](#cards-already-placed)).
+
+### The line, part by part
 
 ```
 # <Library>/<folder name> [set <MediUX set ID>]: <how>; <cards> = <cards>; …
@@ -569,16 +634,86 @@ TV Shows/Some Show (2010): tmdb; Season00 = skip
 | `Season01 = Season02` | a season poster (and its backdrop) goes to another season |
 | `S00E05 = skip` | don't use this image |
 | `[set 12345]` | the line only counts for that MediUX set (the number in the Discord post); another set for the show is asked about again |
+| `# …` | a comment: anything after `#` is ignored, so note why you chose it |
 
-Why it can't simply be automatic: a set's numbering is whatever its creator chose. Firefly's "DVD Order" set puts the
-DVD-order cards on TMDb's slots, so its S01E01 is the pilot (TMDb's S01E11) and its three specials are episodes
-12–14. Neither "by number" nor "by TMDb" is right; only you can tell.
+Mappings are always the **set's** numbers on the left and **your Plex** numbers on the right. They are applied on
+top of `number` or `tmdb`: the listed images go where the mapping says, the rest by the line's `<how>`.
 
-**Cards already placed by an older version:** `--fix-episodes --dry-run` lists every special case among the shows you
-saved in AURA and, for shows with a line, the moves it would make; run it without `--dry-run` to move them. Only
-images at least as new as AURA's download of that set are moved (older ones are your own); anything they replace goes
-to `replaced/`.
+### Worked examples
 
+These are real cases, each with the line that fixed it. Most special cases are one of these patterns.
+
+**TMDb has one long season, Plex splits it in two** (common for anime with the TVDB agent). DAN DA DAN on TMDb is
+one season of 24 episodes; Plex has Season 1 (12) and Season 2 (12). AURA only saves cards 1–12 (Plex has no
+S01E13), and the hand-off [fetches the rest](#images-aura-skips). By TMDb, card 13 is Plex's S02E01:
+```
+Anime/DAN DA DAN (2024): tmdb
+Anime/You and I Are Polar Opposites (2026): tmdb     # TMDb 1×25 = Plex 12 + 13
+```
+
+**TMDb splits a show in two seasons, Plex has one long season.** Turn A Gundam: TMDb 2 × 25, Plex 1 × 50. The set's
+Season01 poster fits Plex's Season 1. Its Season02 poster is copied as `Season02` too, which Kometa never uses since
+Plex has no Season 2 (add `Season02 = skip` if you'd rather not have the file at all):
+```
+Anime/Turn A Gundam (1999): number
+```
+
+**The set has one season poster, Plex has two seasons.** Mobile Suit Gundam: Iron-Blooded Orphans is one 50-episode
+season on TMDb and two in Plex. By TMDb its Season01 poster would belong to both; `number` puts it on Season 1 and
+leaves Season 2's poster as it is:
+```
+Anime/Mobile Suit Gundam Iron-Blooded Orphans (2015): number
+```
+
+**A special that your library files as a regular episode.** Make Some Noise's "Cut For Time (Season 1)" is TMDb's
+S00E01, but this library files it as S01E11 and has no Specials folder:
+```
+TV Shows/Make Some Noise (2022): number; S00E01 = S01E11
+```
+
+**A special with a different number in Plex.** Ghost Stories: the set's S00E03 "The Headless Horsemen" is Plex's
+S00E01; every regular episode matches by number:
+```
+Anime/Ghost Stories (2000): number; S00E03 = S00E01
+```
+
+<a id="tmdb-guesses-wrong-ghost-stories"></a>**`tmdb` guesses wrong.** For that same Ghost Stories library, `tmdb`
+shifted the regular cards (card 3 → S01E04, card 4 → S01E05, as in the message above): matching by air date and
+title went wrong for this library. The titles showed that the episodes are the same in the same order, so `number` plus the one
+special is the right line. **Always dry-run a `tmdb` line and check a few titles** before you let it run.
+
+**A special you don't have, matched to one you do.** Dragon Ball Z: the regular seasons match, and four specials are
+numbered differently in Plex, so `tmdb` places them. But TMDb's S00E07 (the Year-End Show) isn't in the library,
+and `tmdb` matched it to a different special (Gather Together). Skip that one card:
+```
+Anime/Dragon Ball Z (1989): tmdb; S00E07 = skip
+```
+
+**DVD order.** Firefly's "DVD Order" set puts the DVD-order cards on TMDb's slots: its S01E01 is the pilot, and its
+three specials are DVD episodes 12–14. Neither `number` nor `tmdb` alone is right:
+```
+TV Shows/Firefly (2002): number; S00E01-S00E03 = S01E12-S01E14
+```
+
+**Long shows: skip the few cards `tmdb` can't tell apart.** One Piece (a TMDb-order set, a TVDB-ordered library):
+`tmdb` places the cards correctly by air date and title, except four: two
+TMDb specials that share their air date with regular episodes, and two regular episodes that landed on specials.
+Those four are skipped, and the line only counts for that set (its ID is in the message):
+```
+Anime/One Piece (1999) [set 31718]: tmdb; S00E09 = skip; S00E34 = skip; S15E590 = skip; S18E803 = skip
+```
+
+**Good to know about `tmdb`:** a card whose TMDb episode it can't find in Plex keeps its own number. If Plex has a
+*different* episode under that number, the card lands there, so look for those in the dry run and `skip` them.
+
+**Why it can't simply be automatic:** a set's numbering is whatever its creator chose, and TMDb's air dates and
+titles don't always match your files. The examples above needed `number`, `tmdb`, mappings and skips, and only the
+episode titles could tell which.
+
+<a id="cards-already-placed"></a>**Cards already placed by an older version:** `--fix-episodes --dry-run` lists every
+special case among the shows you saved in AURA and, for shows with a line, the moves it would make; run it without
+`--dry-run` to move them. Only images at least as new as AURA's download of that set are moved (older ones are your
+own); anything they replace goes to `replaced/`.
 
 ### Images AURA skips
 
@@ -739,6 +874,10 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `no Plex url/token` | Set `kometa_config` to Kometa's `config.yml`, or fill in `[plex]` |
 | `Plex: HTTP Error 401` | The token is wrong or expired |
 | Copied, but Plex doesn't show it | Kometa applies assets on its next run. Check that `asset_directory` covers the folder and `layout` matches `asset_folders` |
+| `special case, waiting for episodes.txt: …` | The show's title cards are numbered differently from your library. Add a line to `episodes.txt`: [step by step](#deciding-what-to-write-step-by-step), [examples](#worked-examples) |
+| `episodes.txt line N: … line skipped` | That line has a typo; the message says what. Common: a missing space after `:`, or ranges of different lengths on both sides of `=` |
+| A title card is on the wrong episode | The show needs (another) `episodes.txt` line. Fix the line, then `--fix-episodes --dry-run` and `--fix-episodes` to move cards already placed |
+| A show's cards never arrive, no message | Its line says `skip`, or the cards are listed `skipped … (episodes.txt: not used)` in the log |
 | `Permission denied` | The script's user can't write to the assets folder; use `docker exec -u <uid>:<gid>` or fix the folder's owner |
 
 ## License
