@@ -146,11 +146,19 @@ AURA applies the images to Plex directly, and my posters are managed by **Kometa
 next run Kometa put my assets back over everything I had picked in AURA, and nothing I picked in AURA ended up in my
 assets, which are also my artwork backup.
 
+Without AURA, the usual way to get MediUX artwork into Kometa is to copy each set's **Kometa YAML** from MediUX
+into a metadata file, one block per show or movie, and repeat that whenever a set changes, a creator adds title cards
+for a new season, or you pick a different set. With dozens or hundreds of sets that's a lot of copying, and the
+YAML only covers what it held on the day you copied it. I wanted to choose artwork by clicking in AURA and have
+Kometa keep up by itself: no YAML lists to fetch, paste or maintain, and sets with **Auto Download** in AURA bringing
+their updates (new title cards, replaced posters) into Kometa's assets on their own.
+
 AURA can save the images to a folder as well. The catch is the file names. Kometa finds an asset by the item's
 **folder name** in your media library (`Alien (1979).jpg`), and in my libraries about 1 in 4 folders differ from the
-Plex title: a different year, an edition, `{tmdb-…}` tags, punctuation. AURA's name templates can't use the folder
-name, but they can use the **TMDb ID**. So AURA saves by ID, and this tool asks Plex which item has that ID and
-what its folder is called, and copies the image to the name Kometa looks for.
+Plex title: a different year, an edition, `{tmdb-…}` tags, punctuation. AURA's name templates couldn't use the
+folder name then, but they could use the **TMDb ID**. So AURA saved by ID, and this tool asks Plex which item has that
+ID and what its folder is called, and copies the image to the name Kometa looks for. (AURA 1.1.x added
+`{{FolderName}}`; both ways work now.)
 
 ### How it grew
 
@@ -159,7 +167,7 @@ actually happened:
 
 | Version | What happened | What it does about it |
 |---|---|---|
-| 1.0 | Images picked in AURA never reached Kometa | Looks each TMDb ID up in Plex and copies the image under Kometa's name. A replaced asset is kept 14 days in `replaced/`, my own artwork can be protected (`protected.txt`), and a problem is posted to Discord once instead of every run |
+| 1.0 | Images picked in AURA never reached Kometa; the alternative was fetching each set's YAML from MediUX by hand and keeping it up to date | Looks each TMDb ID up in Plex and copies the image under Kometa's name. A replaced asset is kept 14 days in `replaced/`, my own artwork can be protected (`protected.txt`), and a problem is posted to Discord once instead of every run |
 | 1.0 | `Alien (1979).jpg` and `Alien (1979).png` side by side: Kometa picked one at random | Other formats of the same asset are moved aside, so there is only ever one file per image |
 | 1.1 – 1.2 | AURA 1.1.0 started saving **collection** images, in folders named after the collection | Any folder with `collection-*` images is a collection; its name is matched to Kometa's collection asset or Plex collection. Titles that are numbers (`300`) are tried as names before TMDb IDs |
 | 1.3 | AURA's save folder kept growing: every image existed twice | Staging files are deleted as soon as they're handed off |
