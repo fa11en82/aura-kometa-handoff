@@ -6,8 +6,8 @@ instead of putting its own assets back over them.
 
 AURA saves each image under the item's folder name (or its TMDb ID, which this container looks up in Plex). Every
 15 minutes it copies the images to the names Kometa looks for (`Alien (1979).jpg`, `Season01.jpg`, …). It also handles
-collection images (waiting until Kometa has made the collection), leftovers from an older set, and Plex
-collections AURA creates. Anything it replaces is kept 14 days, and problems are posted to Discord once.
+collection images (waiting until Kometa has made the collection), leftovers from an older set (putting Plex's own
+image back so they don't stay on screen), and Plex collections AURA creates. Anything it replaces is kept 14 days, and problems are posted to Discord once.
 
 No MediUX YAML to copy into Kometa metadata files and keep up to date: pick a set in AURA, and with AURA's Auto
 Download its updates (new title cards, replaced posters) reach Kometa's assets on their own.
@@ -48,7 +48,7 @@ episodes) wait for one line in `episodes.txt` instead of landing on the wrong ep
 
 ## Tags
 
-`latest` (every release), `1.7`-style (bug fixes of that version), `1.7.1`-style (exact). `linux/amd64` and `linux/arm64`. The same
+`latest` (every release), `1.8`-style (bug fixes of that version), `1.8.0`-style (exact). `linux/amd64` and `linux/arm64`. The same
 image, with the same tags and digest, is on GHCR as `ghcr.io/fa11en82/aura-kometa-handoff`.
 
 Not using Docker? A ZIP for Linux, macOS and Windows is on the

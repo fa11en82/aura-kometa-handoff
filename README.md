@@ -19,6 +19,7 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
   [worked examples](#worked-examples), [images AURA skips](#images-aura-skips)
 - [Collections (new in AURA 1.1.0)](#collections-new-in-aura-110): [waiting for a collection](#waiting-for-a-collection),
   [collections AURA creates](#collections-aura-creates)
+- [Leftovers from an older set](#leftovers-from-an-older-set): [leftovers in Plex](#leftovers-in-plex)
 - [Protecting your own artwork](#protecting-your-own-artwork)
 - [Should AURA also change Plex?](#should-aura-also-change-plex)
 - [Files it keeps](#files-it-keeps)
@@ -91,7 +92,7 @@ Use your own folders on the left. With Kometa's usual layout (`config.yml` and `
 all the setup it needs; [step 1](#1-set-up-aura-to-save-images) sets up AURA. A fuller example with the optional
 settings is in [docker-compose.example.yml](docker-compose.example.yml). Logs: `docker logs aura-kometa-handoff`.
 The container is marked unhealthy if no run has finished for two intervals. Images: `linux/amd64` and `linux/arm64`;
-tags `latest`, `1.7`, `1.7.1` on both registries.
+tags `latest`, `1.8`, `1.8.0` on both registries.
 
 ### Without Docker
 
@@ -179,13 +180,15 @@ actually happened:
 | 1.4 | AURA **created its own Plex collections** ("The Avengers Collection") next to Kometa's ("The Avengers"), and locked the movies' Collection field | Optional: those collections are ignored and deleted, and the field is unlocked again |
 | 1.5 | Running it meant a cron line on the host and `docker exec` into Kometa; it couldn't run on Windows at all | Its own Docker image with a schedule and healthcheck; settings as environment variables; Windows support with a `.bat` launcher |
 | 1.6 | Its Discord posts belonged in AURA's channel, not Kometa's | `discord_webhook = aura` reads AURA's own webhook |
+| 1.8 | A leftover removed from Kometa's folder kept showing in Plex: Kometa had uploaded it, and with the asset gone Kometa does nothing more | Plex's own image (from its agent) is put back for each removed leftover; `--reset-plex` does the same for any image by hand |
 | 1.7 | AURA learned `{{FolderName}}` and new image types; title cards landed on the wrong episode when a library numbers episodes differently (Firefly's DVD order, anime in TVDB order), or AURA skipped them altogether; a poster-only set removed the existing background | Folder-name staging and editions; logos, square art and season backdrops; special cases wait for `episodes.txt` instead of being guessed; title cards AURA skips (Plex numbers the show differently) are fetched, and followed for Auto Download sets; leftovers only of image types you took from a set |
 
 ### What it's careful about
 
 - **Never loses an image.** Anything it replaces or gives up on is moved to `replaced/` and kept 14 days.
 - **Changes only what it's meant to.** It writes to Kometa's asset folders and its own folder. It reads AURA's
-  database read-only. It changes Plex only if you turn on [`aura_collections = delete`](#collections-aura-creates).
+  database read-only. In Plex it only puts Plex's own image back for a [leftover it removed](#leftovers-in-plex), and
+  deletes collections only if you turn on [`aura_collections = delete`](#collections-aura-creates).
 - **Tells you once.** Each problem is posted to Discord one time, not every 15 minutes.
 - **Safe to run any time.** It remembers what it handed off, skips files AURA is still writing, and a second run
   that starts while one is busy just exits. `--dry-run` shows everything it would do without doing it.
@@ -224,13 +227,15 @@ What it takes care of:
 - **Staging tidies itself:** an image is deleted from staging as soon as it's handed off (since 1.3.0; set
   `staging_days` to keep them longer). Protected and unmatched images stay until they can be applied.
 - **Leftovers from an older set (optional):** when an item gets a new set, its older images that the new set doesn't
-  cover are moved to `replaced/` too (see [Leftovers](#leftovers-from-an-older-set)). Needs `[paths] aura_db`.
+  cover are moved to `replaced/` too, and Plex's own image is put back so Plex stops showing them (see
+  [Leftovers](#leftovers-from-an-older-set)). Needs `[paths] aura_db`.
 - **The same movie twice** (two editions in two folders): both folders get the image.
 - **Unfinished files:** an image younger than 60 seconds is left for the next run, in case AURA is still writing it.
 - `--dry-run` shows what it would do and changes nothing; `--check` tests your setup.
 
-It only writes into your asset folders and its own folder. It doesn't change Plex or AURA, unless you turn on
-[`aura_collections = delete`](#collections-aura-creates), which deletes the Plex collections AURA creates itself.
+It only writes into your asset folders and its own folder. It doesn't change AURA. In Plex it changes only two things:
+for a [leftover it removed](#leftovers-in-plex) it puts Plex's own image back (`leftovers_in_plex`), and with
+[`aura_collections = delete`](#collections-aura-creates) it deletes the Plex collections AURA creates itself.
 
 ## What you need
 
@@ -348,6 +353,7 @@ table shows the ZIP's defaults:
 | `[options] staging_days` | `0` | days an image stays in staging after the hand-off (`0` = deleted in the same run, `never` = kept) |
 | `[options] discord_webhook` | `kometa` | `kometa` = the first Discord webhook in Kometa's `run_end`, `error` or `changes`; `aura` = the webhook of AURA's own Discord notification (AURA Settings → Notifications), read from `aura_db` on every run, Kometa's if AURA has none; or a webhook URL; or `none` |
 | `[options] hold_hours` | `24` | hours an image that can't be placed stays in staging before it's moved to `replaced/<date>/Unplaced/`; `never` = keep retrying. Collection images waiting for their collection have no limit |
+| `[options] leftovers_in_plex` | `reset` | `reset` = when a [leftover](#leftovers-from-an-older-set) is removed, put Plex's own image back so Plex stops showing it (see [Leftovers in Plex](#leftovers-in-plex)); `keep` = leave Plex as it is |
 | `[options] aura_collections` | `keep` | `delete` = delete the Plex collections AURA creates itself, so only Kometa's count. Needs `aura_db`; see [Collections AURA creates](#collections-aura-creates) |
 | `[options] episode_matching` | `on` | checks where each season/episode image belongs and holds [special cases](#special-cases-episodestxt); `off` = copy by number like before 1.7.0. Needs a TMDb API key |
 | `[options] fetch_skipped` | `on` | fetches the title cards and season images AURA [skips](#images-aura-skips) because Plex has no episode with that number, so they can be placed by TMDb; rechecked for Auto Download sets when Plex adds episodes. Needs `aura_db`, episode matching and a TMDb key |
@@ -418,6 +424,7 @@ Kometa picks the images up on its next run.
 | `--once` | one run, then exit (useful as the Docker command, which otherwise loops) |
 | `--loop` | keeps running: one run every `INTERVAL` (default 15 minutes). `--loop --dry-run` keeps dry-running |
 | `--fix-episodes` | re-sorts season/episode images already in Kometa's folders the way `episodes.txt` says, and lists special cases that have no line yet. With `--dry-run` it only lists the moves. Needs `aura_db` and a TMDb key |
+| `--reset-plex IMAGE…` | puts Plex's own image back for these images, named as in `protected.txt` (`"TV Shows/Severance (2022)_Season01"`). Refuses an image whose asset is still in Kometa's folder. With `--dry-run` it only shows what it would pick. See [Leftovers in Plex](#leftovers-in-plex) |
 | `--health` | exit code 0 if a run finished within 2 × `INTERVAL` + 5 minutes, else 1 (the Docker healthcheck) |
 | `--config FILE` | settings file (default: `HANDOFF_CONFIG`, else `aura-handoff.ini` next to the script) |
 | `--version` | prints the version |
@@ -433,6 +440,7 @@ docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py             
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --health     # when the last run finished
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --version
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --fix-episodes --dry-run   # cards on the wrong episode
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --reset-plex "TV Shows/Severance (2022)_Season03"   # Plex still shows a removed image
 docker logs aura-kometa-handoff --tail 50                                        # what it has done
 docker logs -f aura-kometa-handoff                                               # follow it live
 ```
@@ -484,7 +492,7 @@ docker compose stop aura-kometa-handoff               # pause the schedule
 docker compose pull aura-kometa-handoff && docker compose up -d aura-kometa-handoff   # update
 docker inspect --format '{{.State.Health.Status}}' aura-kometa-handoff                 # healthy / unhealthy
 ```
-Watchtower or similar can keep it updated: `latest` follows every release, `1.7` only bug fixes of 1.7.
+Watchtower or similar can keep it updated: `latest` follows every release, `1.8` only bug fixes of 1.8.
 
 **cron on Linux or macOS** (`crontab -e`):
 ```
@@ -548,6 +556,7 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | `HANDOFF_HOLD_HOURS` | `[options] hold_hours` | `24` |
 | `HANDOFF_DISCORD_WEBHOOK` | `[options] discord_webhook` | `kometa` |
 | `HANDOFF_COLLECTIONS` | `[options] collections` | `Collections` |
+| `HANDOFF_LEFTOVERS_IN_PLEX` | `[options] leftovers_in_plex` | `reset` |
 | `HANDOFF_AURA_COLLECTIONS` | `[options] aura_collections` | `keep` |
 | `HANDOFF_EPISODE_MATCHING` | `[options] episode_matching` | `on` |
 | `HANDOFF_FETCH_SKIPPED` | `[options] fetch_skipped` | `on` |
@@ -566,6 +575,7 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | drop an image that's waiting for its collection | delete it from AURA's staging folder |
 | check everything again from scratch | stop it, delete `state.json`, start it (identical files aren't copied twice; reported problems are posted again) |
 | see what it remembers | `python3 -m json.tool state.json` in its data folder |
+| Plex still shows an image that's no longer in Kometa's folder | `--reset-plex "<Library>/<folder name>_<image>"`, see [Leftovers in Plex](#leftovers-in-plex) |
 | see what it did | `docker logs aura-kometa-handoff`, `aura-handoff.log`, or the Discord channel |
 
 ## Special cases: episodes.txt
@@ -825,8 +835,40 @@ Give the script read access to the database, for example:
 ```yaml
       - /srv/aura/config:/aura-config:ro          # then: aura_db = /aura-config/AURA.db (HANDOFF_AURA_DB)
 ```
-`--check` shows whether it can read it. Removing an asset doesn't change Plex: Plex keeps showing the last image it
-was given until something replaces it.
+`--check` shows whether it can read it.
+
+### Leftovers in Plex
+
+**Why it's needed.** Kometa doesn't show an asset by itself: it *uploads* it to Plex, and Plex keeps the uploaded
+image. When an asset is later removed, Kometa has nothing to upload, does nothing, and Plex goes on showing the old
+image. So without this step a removed leftover (an old background, a season the new set doesn't have) is gone from
+Kometa's folder but still on screen in Plex.
+
+**How it works** (`leftovers_in_plex = reset`, the default):
+1. Right after a leftover is moved to `replaced/`, the hand-off finds its place in Plex by the item's folder: the
+   movie or show, the season (`Season02`), or the episode (`S02E05`).
+2. It looks at that image's list in Plex (the same list as *Edit → Poster* in Plex Web). If the selected image is an
+   **upload** (what Kometa put there), it selects one of **Plex's own** instead: the agent's choice first, else
+   another image from the metadata source (TMDb, TVDB…), else, for an episode, Plex's frame from the video. Uploads
+   are never deleted, and nothing else changes.
+3. If Plex already shows its own image, or Plex doesn't have that season or episode, there's nothing to do.
+4. If Plex can't be reached, it tries again on the next runs (for `keep_replaced_days`).
+
+The log then says `Plex: put Plex's own image back for leftover Anime/Show (2020)_Season02 (…)`. Items with Kometa
+**overlays** (title cards, posters with ratings) fit in too: Kometa's next overlay run sees the asset is gone and
+builds the overlay on Plex's own image.
+
+**If it happens anyway.** Plex keeps showing a removed image when:
+
+| Case | What you see | Fix |
+|---|---|---|
+| Plex has no image of its own for it (only uploads) | Discord: "removed leftover(s) still show in Plex", and `still shows the removed image` in the log | In Plex: *Edit → Poster* (or *Background*) and pick another, or *Refresh Metadata* to fetch the agent's; or put an asset you like in Kometa's folder |
+| It was removed by a version before 1.8.0, or with `leftovers_in_plex = keep` | the old image in Plex, no file in Kometa's folder | `--reset-plex "<Library>/<folder name>_<image>"`, e.g. `--reset-plex "Anime/Mobile Suit Gundam Unicorn RE0096 (2016)_Season00"`. Several at once are fine. Removed leftovers are listed in the log (`removed leftover …`) and kept in `replaced/<date>/<library>/` |
+| You deleted an asset yourself | the same | the same: `--reset-plex` |
+| A Plex app still shows the old image, Plex Web the new one | | the app's own image cache: reopen the app or clear its cache |
+
+`--reset-plex` refuses an image whose asset is still in Kometa's folder: Kometa owns that one, and a reset would only
+last until Kometa uploads the asset again. Try it with `--dry-run` first: it shows which image it would pick.
 
 ## Protecting your own artwork
 
@@ -886,6 +928,9 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `episodes.txt line N: … line skipped` | That line has a typo; the message says what. Common: a missing space after `:`, or ranges of different lengths on both sides of `=` |
 | A title card is on the wrong episode | The show needs (another) `episodes.txt` line. Fix the line, then `--fix-episodes --dry-run` and `--fix-episodes` to move cards already placed |
 | A show's cards never arrive, no message | Its line says `skip`, or the cards are listed `skipped … (episodes.txt: not used)` in the log |
+| `Plex: … still shows the removed image` | Plex has nothing of its own to go back to: pick an image in Plex, see [Leftovers in Plex](#leftovers-in-plex) |
+| `Plex: couldn't reset … yet` | Plex didn't answer; it's tried again on the next runs |
+| `--reset-plex …: the asset is still in Kometa's folder` | Remove the asset first (it's Kometa's image while it's there), or replace it there |
 | `Permission denied` | The script's user can't write to the assets folder; use `docker exec -u <uid>:<gid>` or fix the folder's owner |
 
 ## License
