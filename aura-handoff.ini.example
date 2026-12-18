@@ -45,6 +45,9 @@ discord_webhook = kometa
 # before it's moved to <data>/replaced/<date>/Unplaced/ ("never" = keep retrying). Collection images waiting for
 # their collection to exist have no limit.
 hold_hours = 24
+# Leftovers removed from Kometa's folder (needs [paths] aura_db) still show in Plex, because Kometa uploaded them.
+# reset = put Plex's own image back (agent artwork; uploads are never deleted); keep = leave Plex as it is.
+leftovers_in_plex = reset
 # Plex collections AURA creates itself (when you save a collection set and no Plex collection has TMDb's name):
 # keep = leave them; delete = ignore and delete them, so only Kometa's count, and unlock their items' Collection
 # field. Needs [paths] aura_db. See README.md, "Collections AURA creates".

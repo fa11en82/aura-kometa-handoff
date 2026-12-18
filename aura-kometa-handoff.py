@@ -58,14 +58,14 @@ See README.md.
 Needs Python 3.8+ and nothing else (PyYAML is used if it's installed, but isn't required). Linux, macOS, Windows
 (on Windows, aura-handoff.bat runs it; see README.md).
 """
-import argparse, configparser, datetime, json, os, pathlib, re, shutil, signal, sys, threading, time, urllib.request
+import argparse, configparser, datetime, json, os, pathlib, re, shutil, signal, sys, threading, time, urllib.parse, urllib.request
 try:
     import fcntl                                          # Linux, macOS
 except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.7.1"
+VERSION = "1.8.0"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
@@ -171,6 +171,10 @@ class Settings:
         self.collections = g("options", "collections", "Collections")   # folder under assets; "." = assets itself
         hh = g("options", "hold_hours", "24").lower()
         self.hold_hours = None if hh in ("never", "-1", "0") else float(hh)     # None = keep retrying forever
+        lp = g("options", "leftovers_in_plex", "reset").lower()
+        if lp not in ("reset", "keep"):
+            sys.exit("leftovers_in_plex must be reset or keep")
+        self.leftovers_in_plex = lp
         self.aura_collections = g("options", "aura_collections", "keep").lower()
         if self.aura_collections not in ("keep", "delete"):
             sys.exit("aura_collections must be keep or delete")
@@ -1072,9 +1076,11 @@ def item_images(s, libdir, folder):
     return tdir, out
 
 
-def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None):
-    """after an item's new images are in, move its Kometa images the saved AURA set(s) don't cover to replaced/"""
+def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, removed=None):
+    """after an item's new images are in, move its Kometa images the saved AURA set(s) don't cover to replaced/;
+    each removed image is added to removed as (library, folder, image name), so Plex's own image can be put back"""
     n, epmaps = 0, epmaps or {}
+    removed = removed if removed is not None else []
     for (lib, tmdb), (names, d, reld) in sorted(touched.items()):
         waiting = False                                   # more of this item still to come: clean up later
         for fn in os.listdir(d) if os.path.isdir(d) else []:
@@ -1121,6 +1127,8 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None):
                 show = relpath(path, s.assets)
                 if protected_by(prot, lib, asset_key(folder, name)):
                     continue
+                if (lib, folder, name) not in removed:
+                    removed.append((lib, folder, name))
                 if dry_run:
                     log(f"would remove leftover {show} (not in AURA's saved set)"); continue
                 keep_old(s, lib, path); n += 1
@@ -1129,6 +1137,112 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None):
                     del _index[tdir][stem]
                 log(f"removed leftover {show} (not in AURA's saved set; kept in replaced/ {s.keep_days} days)")
     return n
+
+
+# ------------------------------------------------------------------------------------- leftovers in Plex
+# Kometa uploads an asset to Plex; when the asset is removed Kometa does nothing more, so Plex keeps showing it.
+# Putting one of Plex's own images back (agent artwork, never an upload) makes the leftover disappear in Plex too.
+PLEX_LIST = {"poster": "posters", "background": "arts", "logo": "clearLogos", "square": "squareArts"}
+
+
+def plex_target(folders, lib, folder, name):
+    """(rating key, image list) of the Plex movie/show/season/episode an image name belongs to, or (None, why)"""
+    _, it = folders.by_folder(lib, folder)
+    if not it:
+        return None, f"no Plex item with the folder {folder!r} in {lib}"
+    rk = it["ratingKey"]
+    if name in PLEX_LIST:
+        return rk, PLEX_LIST[name]
+    m = re.fullmatch(r"Season(\d+)(_background)?", name) or re.fullmatch(r"S(\d+)E(\d+)", name)
+    if not m:
+        return None, f"{name} isn't an image Plex has"
+    se = next((x for x in folders.plex.get(f"/library/metadata/{rk}/children").get("Metadata", [])
+               if x.get("index") == int(m.group(1))), None)
+    if not se:
+        return None, f"Plex has no season {int(m.group(1))}"
+    if name.startswith("Season"):
+        return se["ratingKey"], "arts" if m.group(2) else "posters"
+    ep = next((x for x in folders.plex.get(f"/library/metadata/{se['ratingKey']}/children").get("Metadata", [])
+               if x.get("index") == int(m.group(2))), None)
+    if not ep:
+        return None, f"Plex has no episode {int(m.group(1))}x{int(m.group(2))}"
+    return ep["ratingKey"], "posters"
+
+
+def plex_reset(folders, lib, folder, name, dry_run):
+    """put Plex's own image back for one image whose asset is gone -> ("reset" | "already" | "none" | "fail", text)"""
+    rk, kind = plex_target(folders, lib, folder, name)
+    if rk is None:
+        return "already", kind                            # nothing in Plex shows it
+    imgs = folders.plex.get(f"/library/metadata/{rk}/{kind}").get("Metadata", [])
+    upload = lambda x: str(x.get("ratingKey", "")).startswith("upload://")
+    sel = next((x for x in imgs if x.get("selected")), None)
+    if not sel or not upload(sel):
+        return "already", "Plex already shows its own image"
+    own = [x for x in imgs if not upload(x)]
+    pick = (next((x for x in own if x["ratingKey"].startswith("metadata://")), None)      # the agent's choice
+            or next((x for x in own if x["ratingKey"].startswith("http")), None) or (own[0] if own else None))
+    if not pick:
+        return "none", "Plex has no image of its own for it"
+    if not dry_run:
+        folders.plex.send("PUT", f"/library/metadata/{rk}/{kind[:-1]}?url={urllib.parse.quote(pick['ratingKey'], safe='')}")
+    return "reset", pick["ratingKey"].split("?")[0][:80]
+
+
+def reset_leftovers(s, state, folders, removed, dry_run, now):
+    """after leftovers are removed: Plex's own image back for each (and for earlier ones that failed); list of
+    (image, text) that need the user (Plex has no image of its own)"""
+    pend = state.setdefault("plex_reset", {})            # "lib|folder|name" -> first try; retried keep_days
+    if not dry_run:
+        for lib, folder, name in removed:
+            pend.setdefault(f"{lib}|{folder}|{name}", now)
+    todo = [k.split("|", 2) for k in pend] if not dry_run else [list(x) for x in removed]
+    need = []
+    for lib, folder, name in todo:
+        key, show = f"{lib}|{folder}|{name}", f"{lib}/{asset_key(folder, name)}"
+        try:
+            how, text = plex_reset(folders, lib, folder, name, dry_run)
+        except Exception as e:
+            how, text = "fail", f"{type(e).__name__}: {e}"
+        if how == "fail" and not dry_run and now - pend.get(key, now) < s.keep_days * 86400:
+            log(f"Plex: couldn't reset {show} yet ({text}); tried again next run"); continue
+        if how == "reset":
+            log(f"Plex: {'would put' if dry_run else 'put'} Plex's own image back for leftover {show} ({text})")
+        elif how == "none" or how == "fail":
+            log(f"Plex: {show} still shows the removed image: {text}")
+            need.append((show, text))
+        if not dry_run:
+            pend.pop(key, None)
+    return need
+
+
+def reset_plex_command(s, images, dry_run):
+    """--reset-plex: put Plex's own image back for images given as protected.txt names (Anime/Show (2020)_Season02)"""
+    folders, bad = Folders(Plex(s)), 0
+    for arg in images:
+        arg = re.sub(r"\.(jpe?g|png|webp)$", "", arg.strip().strip("/"), flags=re.I)
+        lib, _, rest = arg.partition("/")
+        base, _, suffix = rest.rpartition("_")
+        folder, name = (base, suffix) if base and image_kind(suffix) else (rest, "poster")
+        if not lib or not folder:
+            log(f"--reset-plex {arg}: expected <Library>/<folder name>[_<image>], e.g. 'TV Shows/Severance (2022)_Season01'")
+            bad += 1; continue
+        libdir = s.library_dir(lib)
+        if libdir:
+            _, imgs = item_images(s, libdir, folder)
+            if any(n == name for xs in imgs.values() for _, _, n in xs):
+                log(f"--reset-plex {arg}: the asset is still in Kometa's folder, so Kometa owns this image; "
+                    "remove the asset first (or replace it there)")
+                bad += 1; continue
+        try:
+            how, text = plex_reset(folders, lib, folder, name, dry_run)
+        except Exception as e:
+            how, text = "fail", f"{type(e).__name__}: {e}"
+        msg = {"reset": f"{'would put' if dry_run else 'put'} Plex's own image back ({text})",
+               "already": f"nothing to do: {text}"}.get(how, f"not reset: {text}")
+        log(f"--reset-plex {lib}/{asset_key(folder, name)}: {msg}")
+        bad += how in ("none", "fail")
+    return 1 if bad else 0
 
 
 def post(s, content):
@@ -1480,6 +1594,9 @@ def check(s):
     else:
         print("  ..    leftovers: off (set [paths] aura_db to remove old images a new set doesn't cover)")
     if s.aura_db:
+        print("  ..    leftovers in Plex: " + ("reset (Plex's own image is put back for each removed leftover)"
+              if s.leftovers_in_plex == "reset" else "keep (Plex keeps showing a removed leftover)"))
+    if s.aura_db:
         for good, text in aura_template_check(s):
             line(good, text)
     print(f"  ..    images it can't place: kept in staging {f'{s.hold_hours:g} h, then moved to replaced/' if s.hold_hours else 'until placed'}"
@@ -1561,8 +1678,13 @@ def main():
     ap.add_argument("--health", action="store_true", help="exit 0 if a run finished recently (for HEALTHCHECK)")
     ap.add_argument("--fix-episodes", action="store_true",
                     help="re-sort season/episode images already in Kometa's folders the way episodes.txt says")
+    ap.add_argument("--reset-plex", nargs="+", metavar="IMAGE",
+                    help="put Plex's own image back for these images (protected.txt names, e.g. "
+                         "'TV Shows/Severance (2022)_Season01'); with --dry-run only shows what it would do")
     ap.add_argument("--version", action="version", version=VERSION)
     a = ap.parse_args()
+    if a.reset_plex:
+        sys.exit(reset_plex_command(Settings(a.config or default_config(), bool(a.config)), a.reset_plex, a.dry_run))
     if a.fix_episodes:
         sys.exit(fix_episodes(Settings(a.config or default_config(), bool(a.config)), a.dry_run))
     if a.check:
@@ -1859,7 +1981,15 @@ def run(a):
                         log(f"{rel}: its collection exists now, handed off")
 
     expired = expire_reported(s, state, a.dry_run)   # after the loop: images placed this run are spared
-    cleaned = remove_leftovers(s, state, prot, touched, handled, a.dry_run, epmaps) if s.aura_db and touched else 0
+    removed_left = []
+    cleaned = remove_leftovers(s, state, prot, touched, handled, a.dry_run, epmaps, removed_left) if s.aura_db and touched else 0
+    plex_need = []
+    if s.leftovers_in_plex == "reset" and (removed_left or state.get("plex_reset")):
+        try:
+            folders = folders or Folders(Plex(s))
+            plex_need = reset_leftovers(s, state, folders, removed_left, a.dry_run, now)
+        except Exception as e:
+            log(f"Plex: resetting leftovers failed ({type(e).__name__}: {e}); tried again next run")
     for show, info, reld, sig in special:
         log(f"special case, waiting for episodes.txt: {show} ({'; '.join(info['reasons'])})")
         for x, y in info["diffs"][:40]:
@@ -1885,6 +2015,11 @@ def run(a):
     hold_text = f"{s.hold_hours:g} h" if s.hold_hours else "until placed"
     if copied or cleaned:
         log(f"{len(copied)} copied, {replaced} replaced" + (f", {cleaned} leftover(s) removed" if s.aura_db else ""))
+    if plex_need:
+        lines = [f"🖼️ **AURA hand-off:** {len(plex_need)} removed leftover(s) still show in Plex"]
+        lines += [f"- `{t}`: {why}" for t, why in plex_need[:20]]
+        lines.append("Pick another image in Plex (Edit → Poster/Background), or add an asset to Kometa's folder.")
+        post(s, "\n".join(lines))
     if held:
         lines = [f"🔒 **AURA hand-off:** {len(held)} image(s) not applied because the item is protected"]
         lines += [f"- `{t}` (protected by `{p}`)" for r, t, p in held[:20]]

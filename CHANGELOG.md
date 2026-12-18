@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0 (2026-12-18)
+
+- **Leftovers in Plex** (`leftovers_in_plex`, default `reset`): a leftover removed from Kometa's folder used to keep showing in Plex, since Kometa had uploaded it and does nothing once the asset is gone. Now Plex's own image (the agent's, else another from the metadata source, else an episode's video frame) is selected for that poster, background, logo, season or title card. Only when Plex shows an upload; uploads are never deleted. A Plex error is retried on later runs; an image with nothing of Plex's own to go back to is posted to Discord.
+- `--reset-plex IMAGE…` does the same by hand, for images removed by older versions or by you (names as in `protected.txt`; `--dry-run` shows the pick). It refuses images whose asset is still in Kometa's folder.
+- `--check` shows the setting. README: how it works and how to fix a removed image that still shows.
+
 ## 1.7.1 (2026-12-16)
 
 - `--fix-episodes` leaves images listed in `protected.txt` alone (it would have moved a hand-made card on a protected episode), and skips a show the hand-off already placed through its `episodes.txt` line since AURA's last download, so running it twice can't shift cards again.
