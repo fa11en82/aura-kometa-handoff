@@ -24,6 +24,7 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
 - [Should AURA also change Plex?](#should-aura-also-change-plex)
 - [Files it keeps](#files-it-keeps)
 - [Troubleshooting](#troubleshooting)
+- [Questions and feedback](#questions-and-feedback)
 
 ## Quick start
 
