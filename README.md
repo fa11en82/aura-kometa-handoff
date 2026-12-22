@@ -941,6 +941,11 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `--reset-plex …: the asset is still in Kometa's folder` | Remove the asset first (it's Kometa's image while it's there), or replace it there |
 | `Permission denied` | The script's user can't write to the assets folder; use `docker exec -u <uid>:<gid>` or fix the folder's owner |
 
+## Questions and feedback
+
+Found a bug or have an idea? [Open an issue](https://github.com/fa11en82/aura-kometa-handoff/issues). For questions, or
+just to say hi, find me on Discord: [fa11en82](https://discord.com/users/495083764758872064).
+
 ## License
 
 MIT. It started in [kometa-base](https://github.com/fa11en82/kometa-base). Not affiliated with AURA, MediUX,
