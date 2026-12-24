@@ -65,7 +65,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
@@ -444,8 +444,9 @@ def loose(t):
 
 
 def kometa_name(title):
-    """the file name Kometa uses for a collection asset: characters not allowed in file names removed"""
-    return re.sub(r"\s{2,}", " ", re.sub(r'[\\/:*?"<>|]', "", title)).strip().rstrip(".")
+    """the file name Kometa uses for a collection asset: characters not allowed in file names removed, the rest
+    kept as it is ("Alien / Predator" -> "Alien  Predator", with two spaces, like Kometa)"""
+    return re.sub(r'[\\/:*?"<>|]', "", title).strip().rstrip(".")
 
 
 class Collections:
@@ -744,7 +745,12 @@ def episode_plan(s, eps, rules, lib, folder, tmdb, item, cards):
             elif mode == "tmdb":
                 if c[0] == "ep":
                     p = identity().get((c[1], c[2]))
-                    out[c] = ("ep",) + p if p else c
+                    if p:
+                        out[c] = ("ep",) + p
+                    elif eps and tmdb and (c[1], c[2]) in eps.tmdb_eps(tmdb):
+                        out[c] = None     # a TMDb episode Plex doesn't have (yet): its number is another episode's
+                    else:
+                        out[c] = c        # not a TMDb episode either: by number
                 else:
                     ss = season_of(c[1])
                     out[c] = (c[0], ss[0]) if ss else c

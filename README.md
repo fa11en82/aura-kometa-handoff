@@ -647,7 +647,7 @@ TV Shows/Some Show (2010): tmdb; Season00 = skip
 | Part | Means |
 |---|---|
 | `number` | copy as numbered (the default when only mappings are given) |
-| `tmdb` | each image goes to the Plex episode it belongs to by TMDb; a season poster to the first Plex season holding that TMDb season's episodes |
+| `tmdb` | each image goes to the Plex episode it belongs to by TMDb; a season poster to the first Plex season holding that TMDb season's episodes. A title card for a TMDb episode the library doesn't have (yet) isn't used (1.8.1; before, it went by its number, onto whatever episode Plex has there) |
 | `skip` | don't use the show's season/episode images at all |
 | `S00E01-S00E03 = S01E12-S01E14` | these images go there instead (same count on both sides; a range stays in one season; `S00E01-03` is short for the same) |
 | `Season01 = Season02` | a season poster (and its backdrop) goes to another season |
@@ -779,7 +779,8 @@ Kometa finds collection assets by the collection's name, so the script picks the
    may be dropped);
 2. otherwise a Plex collection with that title, from the library the staging folder belongs to first, then any
    other (also ones not listed in `[libraries]`: collection assets are shared by all libraries), named the way Kometa
-   names files (`\ / : * ? " < > |` removed). The log marks these as a "new collection asset name": check it is the
+   names files (`\ / : * ? " < > |` removed, the spaces around them kept: `Alien / Predator` → `Alien  Predator`,
+   with two spaces, and so in `protected.txt` too). The log marks these as a "new collection asset name": check it is the
    collection's name in Kometa;
 3. otherwise it [waits](#waiting-for-a-collection) until such a collection exists.
 

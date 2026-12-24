@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.1 (2026-12-23)
+
+- **`tmdb` lines in `episodes.txt`:** a title card for a TMDb episode the library doesn't have (yet) is no longer copied by its number. It landed on whatever episode Plex has under that number, and could push out the card that belongs there (a set with shorts the library doesn't have yet put them on other specials). It is now left unused, like `= skip`. A card for an episode TMDb doesn't list still goes by its number.
+- **Collection names with `/`, `:` and the like:** a new collection asset is named exactly as Kometa names it: the characters are removed and the spaces around them kept (`Alien / Predator` → `Alien  Predator`, two spaces). Two spaces were made one, so Kometa didn't find the image. `Collections/<name>` lines in `protected.txt` use the same name.
+
 ## 1.8.0 (2026-12-18)
 
 - **Leftovers in Plex** (`leftovers_in_plex`, default `reset`): a leftover removed from Kometa's folder used to keep showing in Plex, since Kometa had uploaded it and does nothing once the asset is gone. Now Plex's own image (the agent's, else another from the metadata source, else an episode's video frame) is selected for that poster, background, logo, season or title card. Only when Plex shows an upload; uploads are never deleted. A Plex error is retried on later runs; an image with nothing of Plex's own to go back to is posted to Discord.
