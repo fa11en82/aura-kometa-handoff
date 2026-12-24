@@ -1,7 +1,8 @@
 # On a v* tag: one build of the image (amd64, arm64) pushed to GHCR (ghcr.io/<repository owner>/aura-kometa-handoff),
 # and to Docker Hub too when the repository has a DOCKERHUB_TOKEN secret (and no DOCKERHUB_PUSH=false variable), then
 # the ZIP on a GitHub release. The same workflow runs in the development repository (GHCR only: DOCKERHUB_PUSH=false)
-# and in MediUX's (stable: GHCR + Docker Hub, DOCKERHUB_USERNAME=fa11en82).
+# and in MediUX's (stable, GHCR). Stable versions reach Docker Hub through stable-dockerhub.yml in the development
+# repository, which copies MediUX's image unchanged.
 # With Docker Hub, every image on GHCR is also on Docker Hub, with the same tags and digest:
 #   - a Docker Hub login that fails stops the release before anything is pushed
 #   - one build-push step pushes both registries, so a push error fails the release (re-run it)
