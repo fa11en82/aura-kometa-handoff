@@ -3,7 +3,7 @@
 `aura-kometa-handoff.py` lets you pick artwork in [AURA](https://github.com/mediux-team/aura) (MediUX posters,
 backgrounds, season posters and title cards) and keep it in **Kometa's asset folders**, so Kometa applies it and
 keeps applying it. It works with any Kometa setup that uses assets. It runs as its own small Docker container
-(`ghcr.io/fa11en82/aura-kometa-handoff`), or as a plain Python script.
+(`ghcr.io/mediux-team/aura-kometa-handoff`), or as a plain Python script.
 
 - [Install](#install): [Docker](#docker-recommended), [without Docker](#without-docker), [Windows](#windows)
 - [Quick start](#quick-start)
@@ -62,13 +62,17 @@ No Docker? The same script runs with plain Python on Linux, macOS and [Windows](
 
 ### Docker (recommended)
 
-The image is published to two registries. They hold the same image: every release goes to both, with the same
-tags and digest, so pick either one.
+Stable releases come from the [MediUX team's repository](https://github.com/mediux-team/aura-kometa-handoff).
+New versions are built and tested in the [development repository](https://github.com/fa11en82/aura-kometa-handoff)
+first and move to MediUX's once they're known good, with the same version number and code.
 
-| Registry | Image |
+| | Image |
 |---|---|
-| GitHub Container Registry | `ghcr.io/fa11en82/aura-kometa-handoff` |
-| Docker Hub | `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
+| **Stable** (recommended) | `ghcr.io/mediux-team/aura-kometa-handoff` |
+| Development | `ghcr.io/fa11en82/aura-kometa-handoff`, and on Docker Hub `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
+
+Every stable version was a development version first, so the development images also carry each stable version's
+tag, plus newer ones still being tested; `latest` there is the newest development build.
 
 Docker Hub is the one NAS apps such as Synology Container Manager, Unraid's Apps tab or Portainer search. It limits
 anonymous pulls per IP address, which a container that updates daily won't reach. GHCR has no such limit for public
@@ -77,7 +81,7 @@ images.
 ```yaml
 services:
   aura-kometa-handoff:
-    image: ghcr.io/fa11en82/aura-kometa-handoff:latest   # or Docker Hub: fa11en82/aura-kometa-handoff:latest
+    image: ghcr.io/mediux-team/aura-kometa-handoff:latest   # stable; development: ghcr.io/fa11en82/aura-kometa-handoff
     container_name: aura-kometa-handoff
     restart: unless-stopped
     user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)
@@ -99,19 +103,19 @@ tags `latest`, `1.8`, `1.8.0` on both registries.
 
 | What | Link |
 |---|---|
-| **Everything in one ZIP** (script, settings example, Windows launcher, this README) | [aura-kometa-handoff.zip](https://github.com/fa11en82/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip) |
-| **Just the script** | [aura-kometa-handoff.py](https://github.com/fa11en82/aura-kometa-handoff/raw/main/aura-kometa-handoff.py), right-click → *Save link as* |
+| **Everything in one ZIP** (script, settings example, Windows launcher, this README) | [aura-kometa-handoff.zip](https://github.com/mediux-team/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip) |
+| **Just the script** | [aura-kometa-handoff.py](https://github.com/mediux-team/aura-kometa-handoff/raw/main/aura-kometa-handoff.py), right-click → *Save link as* |
 
 Python 3.8 or newer, nothing else to install. For example into Kometa's config folder, to run it inside Kometa's
 container (which already has Python):
 ```
 cd /path/to/kometa/config
-curl -fsSL -o aura-kometa-handoff.zip https://github.com/fa11en82/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip
+curl -fsSL -o aura-kometa-handoff.zip https://github.com/mediux-team/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip
 unzip aura-kometa-handoff.zip                 # makes an aura-handoff/ folder
 cp aura-handoff/aura-handoff.ini.example aura-handoff/aura-handoff.ini
 ```
 To update, download it again: your `aura-handoff.ini`, `protected.txt` and state aren't in the ZIP, so they're kept.
-Each [release](https://github.com/fa11en82/aura-kometa-handoff/releases) has the ZIP and its changes.
+Each [release](https://github.com/mediux-team/aura-kometa-handoff/releases) has the ZIP and its changes.
 
 ### Windows
 
@@ -120,7 +124,7 @@ The script runs on Windows too (Plex, AURA and Kometa can be anywhere it can rea
   `C:/AURA/staging:/aura-staging` and `C:/Kometa/config:/kometa`. Leave out the `user:` line.
 - **Without Docker:**
   1. Install Python 3 from [python.org](https://www.python.org/downloads/windows/) (it installs the `py` launcher).
-  2. Unzip [aura-kometa-handoff.zip](https://github.com/fa11en82/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip),
+  2. Unzip [aura-kometa-handoff.zip](https://github.com/mediux-team/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip),
      for example to `C:\AURA\aura-handoff`.
   3. Copy `aura-handoff.ini.example` to `aura-handoff.ini` and set your folders, for example:
      ```ini
@@ -449,9 +453,9 @@ docker logs -f aura-kometa-handoff                                              
 **Docker, without a running container** (same volumes as in the compose file; `--once` so it exits):
 ```
 docker run --rm -u 1000:1000 -v /srv/aura/staging:/aura-staging -v /srv/kometa/config:/kometa \
-  -v /srv/aura-kometa-handoff:/data ghcr.io/fa11en82/aura-kometa-handoff --check
+  -v /srv/aura-kometa-handoff:/data ghcr.io/mediux-team/aura-kometa-handoff --check
 docker run --rm -u 1000:1000 -v /srv/aura/staging:/aura-staging -v /srv/kometa/config:/kometa \
-  -v /srv/aura-kometa-handoff:/data ghcr.io/fa11en82/aura-kometa-handoff --once
+  -v /srv/aura-kometa-handoff:/data ghcr.io/mediux-team/aura-kometa-handoff --once
 ```
 
 **Python on Linux or macOS** (from the folder with the script, or give its full path):
@@ -945,10 +949,10 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 
 ## Questions and feedback
 
-Found a bug or have an idea? [Open an issue](https://github.com/fa11en82/aura-kometa-handoff/issues). For questions, or
+Found a bug or have an idea? [Open an issue](https://github.com/mediux-team/aura-kometa-handoff/issues). For questions, or
 just to say hi, find me on Discord: [fa11en82](https://discord.com/users/495083764758872064).
 
 ## License
 
-MIT. It started in [kometa-base](https://github.com/fa11en82/kometa-base). Not affiliated with AURA, MediUX,
-Kometa or Plex.
+MIT. It started in [kometa-base](https://github.com/fa11en82/kometa-base). Stable releases are published on the MediUX
+team's GitHub. Not affiliated with Kometa or Plex.

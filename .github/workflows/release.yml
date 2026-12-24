@@ -1,11 +1,13 @@
-# On a v* tag: one build of the image (amd64, arm64) pushed to GHCR and Docker Hub together, then the ZIP on a
-# GitHub release. Every image on GHCR is also on Docker Hub, with the same tags and digest:
-#   - no DOCKERHUB_TOKEN secret, or a login that fails, stops the release before anything is pushed
+# On a v* tag: one build of the image (amd64, arm64) pushed to GHCR (ghcr.io/<repository owner>/aura-kometa-handoff),
+# and to Docker Hub too when the repository has a DOCKERHUB_TOKEN secret, then the ZIP on a GitHub release.
+# The same workflow runs in the development repository (GHCR + Docker Hub) and in MediUX's (stable, GHCR only).
+# With Docker Hub, every image on GHCR is also on Docker Hub, with the same tags and digest:
+#   - a Docker Hub login that fails stops the release before anything is pushed
 #   - one build-push step pushes both registries, so a push error fails the release (re-run it)
 #   - the last image step checks that both registries serve the same digest for every tag
-# Needs, under Settings > Secrets and variables > Actions:
+# Optional, under Settings > Secrets and variables > Actions:
 #   secret   DOCKERHUB_TOKEN     a Docker Hub personal access token with Read & Write access
-#   variable DOCKERHUB_USERNAME  optional; defaults to the GitHub account name
+#   variable DOCKERHUB_USERNAME  defaults to the GitHub account name
 name: release
 on:
   push:
@@ -31,9 +33,9 @@ jobs:
           v=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' aura-kometa-handoff.py)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION = $v"; exit 1; }
 
-      - name: Docker Hub token is set
+      - name: Registries
         run: |
-          [ "$HAS_DOCKERHUB" = true ] || { echo "::error::No DOCKERHUB_TOKEN secret: add it (Settings > Secrets and variables > Actions) and re-run. Nothing was pushed."; exit 1; }
+          [ "$HAS_DOCKERHUB" = true ] && echo "GHCR and Docker Hub" || echo "::notice::No DOCKERHUB_TOKEN secret: GHCR only."
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -43,6 +45,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/login-action@v3
+        if: env.HAS_DOCKERHUB == 'true'
         with:
           username: ${{ env.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -51,7 +54,7 @@ jobs:
         with:
           images: |
             ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE }}
-            docker.io/${{ env.DOCKERHUB_USER }}/${{ env.IMAGE }}
+            ${{ env.HAS_DOCKERHUB == 'true' && format('docker.io/{0}/{1}', env.DOCKERHUB_USER, env.IMAGE) || '' }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -65,6 +68,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
       - name: GHCR and Docker Hub serve the same image
+        if: env.HAS_DOCKERHUB == 'true'
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |

@@ -12,14 +12,14 @@ image back so they don't stay on screen), and Plex collections AURA creates. Any
 No MediUX YAML to copy into Kometa metadata files and keep up to date: pick a set in AURA, and with AURA's Auto
 Download its updates (new title cards, replaced posters) reach Kometa's assets on their own.
 
-**Full documentation, settings and commands:** https://github.com/fa11en82/aura-kometa-handoff
+**Full documentation, settings and commands:** https://github.com/mediux-team/aura-kometa-handoff
 
 ## Quick start
 
 ```yaml
 services:
   aura-kometa-handoff:
-    image: fa11en82/aura-kometa-handoff:latest      # or ghcr.io/fa11en82/aura-kometa-handoff:latest
+    image: fa11en82/aura-kometa-handoff:latest      # stable: ghcr.io/mediux-team/aura-kometa-handoff:latest
     container_name: aura-kometa-handoff
     restart: unless-stopped
     user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)
@@ -33,7 +33,7 @@ services:
 ```
 
 In AURA, turn on **Save images locally** with the name templates from the
-[setup steps](https://github.com/fa11en82/aura-kometa-handoff#1-set-up-aura-to-save-images). Then:
+[setup steps](https://github.com/mediux-team/aura-kometa-handoff#1-set-up-aura-to-save-images). Then:
 
 ```
 docker compose up -d aura-kometa-handoff
@@ -44,12 +44,13 @@ docker logs aura-kometa-handoff
 
 Title cards for shows your library numbers differently (DVD order, anime in TVDB order, specials filed as regular
 episodes) wait for one line in `episodes.txt` instead of landing on the wrong episode. The README has
-[step-by-step help and worked examples](https://github.com/fa11en82/aura-kometa-handoff#special-cases-episodestxt).
+[step-by-step help and worked examples](https://github.com/mediux-team/aura-kometa-handoff#special-cases-episodestxt).
 
 ## Tags
 
 `latest` (every release), `1.8`-style (bug fixes of that version), `1.8.0`-style (exact). `linux/amd64` and `linux/arm64`. The same
-image, with the same tags and digest, is on GHCR as `ghcr.io/fa11en82/aura-kometa-handoff`.
+image, with the same tags and digest, is on GHCR as `ghcr.io/fa11en82/aura-kometa-handoff`. These are development builds:
+new versions land here first. Stable releases: `ghcr.io/mediux-team/aura-kometa-handoff`.
 
 Not using Docker? A ZIP for Linux, macOS and Windows is on the
-[releases page](https://github.com/fa11en82/aura-kometa-handoff/releases).
+[releases page](https://github.com/mediux-team/aura-kometa-handoff/releases).

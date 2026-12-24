@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.2 (2026-12-24)
+
+- **Stable releases move to the [MediUX team's repository](https://github.com/mediux-team/aura-kometa-handoff):** use
+  `ghcr.io/mediux-team/aura-kometa-handoff`. New versions are built and tested in the development repository
+  (`ghcr.io/fa11en82/aura-kometa-handoff`, Docker Hub `fa11en82/aura-kometa-handoff`) first and move to MediUX's once
+  they're known good. The script itself is unchanged from 1.8.1. README, Docker Hub page and compose example updated.
+- The release workflow pushes to Docker Hub only when the repository has a `DOCKERHUB_TOKEN` secret (GHCR only otherwise).
+
 ## 1.8.1 (2026-12-23)
 
 - **`tmdb` lines in `episodes.txt`:** a title card for a TMDb episode the library doesn't have (yet) is no longer copied by its number. It landed on whatever episode Plex has under that number, and could push out the card that belongs there (a set with shorts the library doesn't have yet put them on other specials). It is now left unused, like `= skip`. A card for an episode TMDb doesn't list still goes by its number.
