@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 env:
-  HAS_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN != '' || secrets.DOCKERHUB_TOKEN != '' }}
+  HAS_TOKEN: ${{ (secrets.DOCKERHUB_DESCRIPTION_TOKEN != '' || secrets.DOCKERHUB_TOKEN != '') && vars.DOCKERHUB_PUSH != 'false' }}
 
 jobs:
   description:

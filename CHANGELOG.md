@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.3 (2026-12-24)
+
+- **Docker Hub carries the stable releases:** `fa11en82/aura-kometa-handoff` is now the same image as
+  `ghcr.io/mediux-team/aura-kometa-handoff` (same tags and digest). Development builds are on
+  `ghcr.io/fa11en82/aura-kometa-handoff` only. The script itself is unchanged.
+
 ## 1.8.2 (2026-12-24)
 
 - **Stable releases move to the [MediUX team's repository](https://github.com/mediux-team/aura-kometa-handoff):** use

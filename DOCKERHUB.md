@@ -19,7 +19,7 @@ Download its updates (new title cards, replaced posters) reach Kometa's assets o
 ```yaml
 services:
   aura-kometa-handoff:
-    image: fa11en82/aura-kometa-handoff:latest      # stable: ghcr.io/mediux-team/aura-kometa-handoff:latest
+    image: fa11en82/aura-kometa-handoff:latest      # or ghcr.io/mediux-team/aura-kometa-handoff:latest
     container_name: aura-kometa-handoff
     restart: unless-stopped
     user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)
@@ -49,8 +49,8 @@ episodes) wait for one line in `episodes.txt` instead of landing on the wrong ep
 ## Tags
 
 `latest` (every release), `1.8`-style (bug fixes of that version), `1.8.0`-style (exact). `linux/amd64` and `linux/arm64`. The same
-image, with the same tags and digest, is on GHCR as `ghcr.io/fa11en82/aura-kometa-handoff`. These are development builds:
-new versions land here first. Stable releases: `ghcr.io/mediux-team/aura-kometa-handoff`.
+image, with the same tags and digest, is on GHCR as `ghcr.io/mediux-team/aura-kometa-handoff`: these are the stable
+releases. New versions are tested first as development builds (`ghcr.io/fa11en82/aura-kometa-handoff`).
 
 Not using Docker? A ZIP for Linux, macOS and Windows is on the
 [releases page](https://github.com/mediux-team/aura-kometa-handoff/releases).

@@ -68,11 +68,12 @@ first and move to MediUX's once they're known good, with the same version number
 
 | | Image |
 |---|---|
-| **Stable** (recommended) | `ghcr.io/mediux-team/aura-kometa-handoff` |
-| Development | `ghcr.io/fa11en82/aura-kometa-handoff`, and on Docker Hub `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
+| **Stable** (recommended) | `ghcr.io/mediux-team/aura-kometa-handoff`, or on Docker Hub `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
+| Development | `ghcr.io/fa11en82/aura-kometa-handoff` |
 
-Every stable version was a development version first, so the development images also carry each stable version's
-tag, plus newer ones still being tested; `latest` there is the newest development build.
+The two stable images are the same image, with the same tags and digest. Every stable version was a development
+version first, so the development image also carries each stable version's tag, plus newer ones still being tested;
+`latest` there is the newest development build.
 
 Docker Hub is the one NAS apps such as Synology Container Manager, Unraid's Apps tab or Portainer search. It limits
 anonymous pulls per IP address, which a container that updates daily won't reach. GHCR has no such limit for public
@@ -81,7 +82,7 @@ images.
 ```yaml
 services:
   aura-kometa-handoff:
-    image: ghcr.io/mediux-team/aura-kometa-handoff:latest   # stable; development: ghcr.io/fa11en82/aura-kometa-handoff
+    image: ghcr.io/mediux-team/aura-kometa-handoff:latest   # or Docker Hub: fa11en82/aura-kometa-handoff:latest
     container_name: aura-kometa-handoff
     restart: unless-stopped
     user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)

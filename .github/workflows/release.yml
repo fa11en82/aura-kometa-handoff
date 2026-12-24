@@ -1,6 +1,7 @@
 # On a v* tag: one build of the image (amd64, arm64) pushed to GHCR (ghcr.io/<repository owner>/aura-kometa-handoff),
-# and to Docker Hub too when the repository has a DOCKERHUB_TOKEN secret, then the ZIP on a GitHub release.
-# The same workflow runs in the development repository (GHCR + Docker Hub) and in MediUX's (stable, GHCR only).
+# and to Docker Hub too when the repository has a DOCKERHUB_TOKEN secret (and no DOCKERHUB_PUSH=false variable), then
+# the ZIP on a GitHub release. The same workflow runs in the development repository (GHCR only: DOCKERHUB_PUSH=false)
+# and in MediUX's (stable: GHCR + Docker Hub, DOCKERHUB_USERNAME=fa11en82).
 # With Docker Hub, every image on GHCR is also on Docker Hub, with the same tags and digest:
 #   - a Docker Hub login that fails stops the release before anything is pushed
 #   - one build-push step pushes both registries, so a push error fails the release (re-run it)
@@ -8,6 +9,7 @@
 # Optional, under Settings > Secrets and variables > Actions:
 #   secret   DOCKERHUB_TOKEN     a Docker Hub personal access token with Read & Write access
 #   variable DOCKERHUB_USERNAME  defaults to the GitHub account name
+#   variable DOCKERHUB_PUSH      false: never push to Docker Hub from this repository
 name: release
 on:
   push:
@@ -15,7 +17,7 @@ on:
 
 env:
   DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
-  HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+  HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' && vars.DOCKERHUB_PUSH != 'false' }}
   IMAGE: aura-kometa-handoff
 
 permissions:

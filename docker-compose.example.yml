@@ -1,6 +1,6 @@
 services:
   aura-kometa-handoff:
-    image: ghcr.io/mediux-team/aura-kometa-handoff:latest   # stable; development: ghcr.io/fa11en82/aura-kometa-handoff
+    image: ghcr.io/mediux-team/aura-kometa-handoff:latest   # or Docker Hub: fa11en82/aura-kometa-handoff:latest
     container_name: aura-kometa-handoff
     restart: unless-stopped
     user: "1000:1000"                         # the owner of your Kometa asset folder (ls -ln)
