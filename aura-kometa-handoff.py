@@ -65,7 +65,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.3"
+VERSION = "1.8.4"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
@@ -1557,9 +1557,13 @@ def check(s):
     print(f"aura-kometa-handoff {VERSION}")
     print(f"settings: {s.file or 'none found, using the defaults'}")
     line(os.path.isdir(s.staging), f"AURA staging folder: {s.staging}")
-    line(os.path.isdir(s.assets), f"Kometa assets folder: {s.assets}")
-    line(os.access(s.assets, os.W_OK), "assets folder is writable by this user" if os.access(s.assets, os.W_OK)
-         else "assets folder isn't writable by this user")
+    if os.path.isdir(s.assets):
+        line(True, f"Kometa assets folder: {s.assets}")
+        line(os.access(s.assets, os.W_OK), "assets folder is writable by this user" if os.access(s.assets, os.W_OK)
+             else "assets folder isn't writable by this user (fix its owner, or run as the user that owns it)")
+    else:
+        line(False, f"Kometa assets folder {s.assets} doesn't exist: check [paths] assets (in Docker, mount Kometa's "
+                    "config folder at /kometa), or create the folder if Kometa doesn't use assets yet")
     d = s.data if os.path.isdir(s.data) else os.path.dirname(os.path.abspath(s.data))
     line(os.access(d, os.W_OK), f"data folder (state, protected.txt, replaced/): {s.data}"
          + ("" if os.path.isdir(s.data) else " (made on the first run)"))
@@ -2110,6 +2114,16 @@ def run(a):
         except Exception:
             return True                                   # can't tell: keep the folder
     clean_staging(s, state, is_library)
+    if not a.loop:                                        # a single run says how it went, never silent (1.8.4)
+        missing = []
+        if not os.path.isdir(s.assets):
+            missing.append(f"the Kometa assets folder {s.assets} doesn't exist")
+        if not ((s.plex_url or s.kometa_value("plex", "url")) and (s.plex_token or s.kometa_value("plex", "token"))):
+            missing.append("no Plex url/token")
+        if missing:
+            log("not set up yet: " + "; ".join(missing) + ". Run --check to see what to fix.")
+        elif not work and not fetched and not aura_removed:
+            log("done: nothing new in AURA's staging folder")
     tmp = s.state + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=1)

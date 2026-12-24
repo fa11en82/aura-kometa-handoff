@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.4 (2026-12-24)
+
+- `--check`: a missing Kometa assets folder now says it doesn't exist and what to check (the path, or the `/kometa` mount in Docker), instead of "isn't writable".
+- A single run (`--once`, or no option outside Docker) is never silent: it ends with `not set up yet: ...` when the assets folder or the Plex url/token is missing, or `done: nothing new in AURA's staging folder` when there was nothing to do.
+
 ## 1.8.3 (2026-12-24)
 
 - **Docker Hub carries the stable releases:** `fa11en82/aura-kometa-handoff` is now the same image as
