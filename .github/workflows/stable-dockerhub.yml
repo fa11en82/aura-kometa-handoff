@@ -1,8 +1,11 @@
-# Stable releases to Docker Hub: copies a version MediUX's repository has released from
-# ghcr.io/mediux-team/aura-kometa-handoff to docker.io/<DOCKERHUB_USERNAME>/aura-kometa-handoff (the version, its
-# major.minor and latest), unchanged: same image, same digest. Then the Docker Hub description from that version.
+# Stable releases to Docker Hub and to this repository's GHCR: copies a version MediUX's repository has released from
+# ghcr.io/mediux-team/aura-kometa-handoff to docker.io/<DOCKERHUB_USERNAME>/aura-kometa-handoff and
+# ghcr.io/<repository owner>/aura-kometa-handoff (the version, its major.minor and latest), unchanged: same digest. Then the Docker Hub description from that version.
 # Run after a promotion (promote.sh runs it). Needs the DOCKERHUB_TOKEN secret; without it, it's skipped.
 name: stable to Docker Hub
+permissions:
+  contents: read
+  packages: write     # ghcr.io
 on:
   workflow_dispatch:
     inputs:
@@ -30,6 +33,12 @@ jobs:
         with:
           username: ${{ env.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/login-action@v3
+        if: env.HAS_TOKEN == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Copy the stable image
         if: env.HAS_TOKEN == 'true'
         env:
@@ -38,13 +47,14 @@ jobs:
           V=${V#v}
           [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.8.3"; exit 1; }
           src=$(docker buildx imagetools inspect "$SRC:$V" --format '{{json .Manifest.Digest}}') || { echo "::error::$SRC:$V not found"; exit 1; }
-          dst="docker.io/${DOCKERHUB_USER,,}/$IMAGE"
-          docker buildx imagetools create -t "$dst:$V" -t "$dst:${V%.*}" -t "$dst:latest" "$SRC:$V"
           fail=0
-          for tag in "$V" "${V%.*}" latest; do
-            d=$(docker buildx imagetools inspect "$dst:$tag" --format '{{json .Manifest.Digest}}')
-            echo "$tag  ghcr $src  docker.io $d"
-            [ "$src" = "$d" ] || { echo "::error::$tag differs"; fail=1; }
+          for dst in "docker.io/${DOCKERHUB_USER,,}/$IMAGE" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE"; do
+            docker buildx imagetools create -t "$dst:$V" -t "$dst:${V%.*}" -t "$dst:latest" "$SRC:$V"
+            for tag in "$V" "${V%.*}" latest; do
+              d=$(docker buildx imagetools inspect "$dst:$tag" --format '{{json .Manifest.Digest}}')
+              echo "$dst:$tag  $d  (stable $src)"
+              [ "$src" = "$d" ] || { echo "::error::$dst:$tag differs"; fail=1; }
+            done
           done
           exit $fail
       - uses: actions/checkout@v5

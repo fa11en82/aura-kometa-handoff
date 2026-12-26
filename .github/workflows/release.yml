@@ -1,8 +1,8 @@
 # On a v* tag: one build of the image (amd64, arm64) pushed to GHCR (ghcr.io/<repository owner>/aura-kometa-handoff),
 # and to Docker Hub too when the repository has a DOCKERHUB_TOKEN secret (and no DOCKERHUB_PUSH=false variable), then
 # the ZIP on a GitHub release. The same workflow runs in the development repository (GHCR only: DOCKERHUB_PUSH=false)
-# and in MediUX's (stable, GHCR). Stable versions reach Docker Hub through stable-dockerhub.yml in the development
-# repository, which copies MediUX's image unchanged.
+# and in MediUX's (stable, GHCR). In the development repository a tag gives a pre-release and the image tags develop and
+# X.Y.Z-develop only; latest, X.Y and X.Y.Z are stable and come from MediUX's build (stable-dockerhub.yml copies them).
 # With Docker Hub, every image on GHCR is also on Docker Hub, with the same tags and digest:
 #   - a Docker Hub login that fails stops the release before anything is pushed
 #   - one build-push step pushes both registries, so a push error fails the release (re-run it)
@@ -37,6 +37,9 @@ jobs:
           v=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' aura-kometa-handoff.py)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION = $v"; exit 1; }
 
+      - id: name
+        run: echo "title=aura-kometa-handoff ${GITHUB_REF_NAME#v}${CHANNEL:+-$CHANNEL}" >> "$GITHUB_OUTPUT"
+
       - name: Development builds say so (1.2.3-develop)
         if: env.CHANNEL != ''
         run: |
@@ -66,9 +69,9 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE }}
             ${{ env.HAS_DOCKERHUB == 'true' && format('docker.io/{0}/{1}', env.DOCKERHUB_USER, env.IMAGE) || '' }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+            type=semver,pattern={{version}},enable=${{ env.CHANNEL == '' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ env.CHANNEL == '' }}
+            type=raw,value=latest,enable=${{ env.CHANNEL == '' }}
             type=raw,value=develop,enable=${{ env.CHANNEL != '' }}
             type=semver,pattern={{version}}-develop,enable=${{ env.CHANNEL != '' }}
       - uses: docker/build-push-action@v6
@@ -101,7 +104,8 @@ jobs:
           (cd zip && zip -r ../aura-kometa-handoff.zip aura-handoff)
       - uses: softprops/action-gh-release@v2
         with:
-          name: aura-kometa-handoff ${{ steps.meta.outputs.version }}${{ env.CHANNEL != '' && '-develop' || '' }}
+          name: ${{ steps.name.outputs.title }}
+          prerelease: ${{ env.CHANNEL != '' }}     # until it's promoted to stable
           files: aura-kometa-handoff.zip
           generate_release_notes: true
           overwrite_files: true          # a re-run replaces the ZIP

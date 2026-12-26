@@ -1,0 +1,31 @@
+# In MediUX's repository only: when the develop branch is mirrored here, copies the development image from
+# ghcr.io/fa11en82/aura-kometa-handoff to ghcr.io/mediux-team/aura-kometa-handoff as "develop" and "X.Y.Z-develop",
+# unchanged (same digest). latest and the version tags are stable and never touched.
+name: mirror develop image
+on:
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+  packages: write     # ghcr.io
+jobs:
+  copy:
+    if: github.repository_owner == 'mediux-team'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          V=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' aura-kometa-handoff.py)
+          from="ghcr.io/fa11en82/aura-kometa-handoff:$V-develop"; to=ghcr.io/mediux-team/aura-kometa-handoff
+          src=$(docker buildx imagetools inspect "$from" --format '{{json .Manifest.Digest}}') || { echo "::error::$from not released yet"; exit 1; }
+          docker buildx imagetools create -t "$to:$V-develop" -t "$to:develop" "$from"
+          for tag in "$V-develop" develop; do
+            d=$(docker buildx imagetools inspect "$to:$tag" --format '{{json .Manifest.Digest}}'); echo "$tag  $src  $d"
+            [ "$src" = "$d" ] || { echo "::error::$tag differs"; exit 1; }
+          done
