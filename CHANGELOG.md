@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.6 (2026-12-25)
+
+- **Development builds say so:** builds from the development repository are named `X.Y.Z-develop` in the log, `--version` and `--check`, and have the image tags `develop` (the newest) and `X.Y.Z-develop`. Stable builds (MediUX's repository) show just `X.Y.Z`, and `latest` there is the newest stable version. Nothing else changed.
+
 ## 1.8.5 (2026-12-25)
 
 - **Leftover cleanup no longer removes title cards placed by `episodes.txt`:** when only another image of the show came in (its logo, square art or background, say), the cards an `episodes.txt` line had put under other numbers looked like leftovers and were moved to `replaced/`. For a show with a line, title cards and season images are now only cleaned up in a run that brings the whole set. Cards removed this way are in `replaced/<date>/` for 14 days: copy them back under their old names, without the date in brackets.

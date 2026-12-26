@@ -69,11 +69,11 @@ first and move to MediUX's once they're known good, with the same version number
 | | Image |
 |---|---|
 | **Stable** (recommended) | `ghcr.io/mediux-team/aura-kometa-handoff`, or on Docker Hub `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
-| Development | `ghcr.io/fa11en82/aura-kometa-handoff` |
+| Development | `ghcr.io/fa11en82/aura-kometa-handoff:develop` |
 
 The two stable images are the same image, with the same tags and digest. Every stable version was a development
-version first, so the development image also carries each stable version's tag, plus newer ones still being tested;
-`latest` there is the newest development build.
+version first. Since 1.8.6, development builds are named `X.Y.Z-develop` in the log, `--version`
+and `--check`, with the image tags `develop` (the newest) and `X.Y.Z-develop`; stable builds show just `X.Y.Z`.
 
 Docker Hub is the one NAS apps such as Synology Container Manager, Unraid's Apps tab or Portainer search. It limits
 anonymous pulls per IP address, which a container that updates daily won't reach. GHCR has no such limit for public

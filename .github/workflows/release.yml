@@ -20,6 +20,7 @@ env:
   DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
   HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' && vars.DOCKERHUB_PUSH != 'false' }}
   IMAGE: aura-kometa-handoff
+  CHANNEL: ${{ github.repository_owner != 'mediux-team' && 'develop' || '' }}     # empty = stable
 
 permissions:
   contents: write     # the GitHub release with the ZIP
@@ -35,6 +36,12 @@ jobs:
         run: |
           v=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' aura-kometa-handoff.py)
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but VERSION = $v"; exit 1; }
+
+      - name: Development builds say so (1.2.3-develop)
+        if: env.CHANNEL != ''
+        run: |
+          sed -i "s/^CHANNEL = \"\"/CHANNEL = \"$CHANNEL\"/" aura-kometa-handoff.py
+          [ "$(python3 aura-kometa-handoff.py --version)" = "${GITHUB_REF_NAME#v}-$CHANNEL" ] || { echo "version name not set"; exit 1; }
 
       - name: Registries
         run: |
@@ -62,6 +69,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
+            type=raw,value=develop,enable=${{ env.CHANNEL != '' }}
+            type=semver,pattern={{version}}-develop,enable=${{ env.CHANNEL != '' }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -92,6 +101,7 @@ jobs:
           (cd zip && zip -r ../aura-kometa-handoff.zip aura-handoff)
       - uses: softprops/action-gh-release@v2
         with:
+          name: aura-kometa-handoff ${{ steps.meta.outputs.version }}${{ env.CHANNEL != '' && '-develop' || '' }}
           files: aura-kometa-handoff.zip
           generate_release_notes: true
           overwrite_files: true          # a re-run replaces the ZIP

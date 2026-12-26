@@ -65,7 +65,9 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.5"
+VERSION = "1.8.6"
+CHANNEL = ""                 # the development repository's release workflow writes "develop" here; stable builds have none
+VERSION_NAME = VERSION + (f"-{CHANNEL}" if CHANNEL else "")
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
@@ -1560,7 +1562,7 @@ def check(s):
         nonlocal ok
         ok = ok and good
         print(("  ok    " if good else "  FIX   ") + text)
-    print(f"aura-kometa-handoff {VERSION}")
+    print(f"aura-kometa-handoff {VERSION_NAME}")
     print(f"settings: {s.file or 'none found, using the defaults'}")
     line(os.path.isdir(s.staging), f"AURA staging folder: {s.staging}")
     if os.path.isdir(s.assets):
@@ -1672,7 +1674,7 @@ def loop(a):
         log(f"stopping ({signal.Signals(signum).name})"); stop.set()
     signal.signal(signal.SIGTERM, bye)
     signal.signal(signal.SIGINT, bye)
-    log(f"aura-kometa-handoff {VERSION}: running every {every / 60:g} min" + (" (dry run)" if a.dry_run else ""))
+    log(f"aura-kometa-handoff {VERSION_NAME}: running every {every / 60:g} min" + (" (dry run)" if a.dry_run else ""))
     while not stop.is_set():
         try:
             run(a)
@@ -1697,7 +1699,7 @@ def main():
     ap.add_argument("--reset-plex", nargs="+", metavar="IMAGE",
                     help="put Plex's own image back for these images (protected.txt names, e.g. "
                          "'TV Shows/Severance (2022)_Season01'); with --dry-run only shows what it would do")
-    ap.add_argument("--version", action="version", version=VERSION)
+    ap.add_argument("--version", action="version", version=VERSION_NAME)
     a = ap.parse_args()
     if a.reset_plex:
         sys.exit(reset_plex_command(Settings(a.config or default_config(), bool(a.config)), a.reset_plex, a.dry_run))
