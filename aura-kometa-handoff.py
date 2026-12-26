@@ -65,7 +65,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.4"
+VERSION = "1.8.5"
 HERE = os.path.dirname(os.path.realpath(__file__))
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".jfif")   # compared lower-case, so .JPG counts too
 NAME = re.compile(r"^(poster|background|logo|square|Season\d{2,}(_background)?|S\d{2,}E\d{2,})$")
@@ -1082,7 +1082,7 @@ def item_images(s, libdir, folder):
     return tdir, out
 
 
-def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, removed=None):
+def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, removed=None, rules=None):
     """after an item's new images are in, move its Kometa images the saved AURA set(s) don't cover to replaced/;
     each removed image is added to removed as (library, folder, image name), so Plex's own image can be put back"""
     n, epmaps = 0, epmaps or {}
@@ -1105,6 +1105,12 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, rem
         if not plan:
             continue
         emap = epmaps.get((lib, tmdb))
+        if any((lib, f) in (rules or {}) for f in names) or f"{lib}|{tmdb}" in (state.get("epmapped") or {}):
+            # special case: without the whole set in this run (say only its logo came) it isn't known where the
+            # set's cards went, and the ones episodes.txt put under other numbers would look like leftovers
+            for t in ("titlecard", "season_poster", "season_backdrop"):
+                if isinstance(plan.get(t), set) and not plan[t] <= set(emap or {}):
+                    plan[t] = "keep"
         if emap:                                          # special case placed by episodes.txt: compare where they went
             for t in ("titlecard", "season_poster", "season_backdrop"):
                 if isinstance(plan.get(t), set):
@@ -1992,7 +1998,7 @@ def run(a):
 
     expired = expire_reported(s, state, a.dry_run)   # after the loop: images placed this run are spared
     removed_left = []
-    cleaned = remove_leftovers(s, state, prot, touched, handled, a.dry_run, epmaps, removed_left) if s.aura_db and touched else 0
+    cleaned = remove_leftovers(s, state, prot, touched, handled, a.dry_run, epmaps, removed_left, rules) if s.aura_db and touched else 0
     plex_need = []
     if s.leftovers_in_plex == "reset" and (removed_left or state.get("plex_reset")):
         try:

@@ -19,6 +19,7 @@ jobs:
           python aura-kometa-handoff.py --version
           python aura-kometa-handoff.py --help > /dev/null
           python tests/test_plex_reset.py
+          python tests/test_leftovers_special.py
   windows:
     runs-on: windows-latest
     steps:

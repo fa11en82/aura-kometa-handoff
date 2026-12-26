@@ -835,8 +835,9 @@ background, logo, square art, season posters and backdrops, title cards):
 | didn't choose it | kept: it isn't from that set (before 1.7.0 it was removed when no saved set had that type, so a poster-only set removed your background) |
 
 Removed images go to `replaced/<date>/` like replaced ones (kept 14 days). Never touched: items AURA has no saved
-set for, protected items and images, collections, items whose images are still waiting in staging, and items where
-an image the set should give isn't in Kometa's folder yet. Only items that get a new set from now on are cleaned.
+set for, protected items and images, collections, items whose images are still waiting in staging, items where
+an image the set should give isn't in Kometa's folder yet, and title cards and season images of a show with an
+`episodes.txt` line unless the whole set came in with that run (1.8.5). Only items that get a new set from now on are cleaned.
 
 Give the script read access to the database, for example:
 ```yaml

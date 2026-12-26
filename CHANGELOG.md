@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.5 (2026-12-25)
+
+- **Leftover cleanup no longer removes title cards placed by `episodes.txt`:** when only another image of the show came in (its logo, square art or background, say), the cards an `episodes.txt` line had put under other numbers looked like leftovers and were moved to `replaced/`. For a show with a line, title cards and season images are now only cleaned up in a run that brings the whole set. Cards removed this way are in `replaced/<date>/` for 14 days: copy them back under their old names, without the date in brackets.
+
 ## 1.8.4 (2026-12-24)
 
 - `--check`: a missing Kometa assets folder now says it doesn't exist and what to check (the path, or the `/kometa` mount in Docker), instead of "isn't writable".
