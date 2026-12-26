@@ -1,0 +1,45 @@
+# Development builds to Docker Hub: after a release in the development repository, copies its image from
+# ghcr.io/<repository owner>/aura-kometa-handoff to docker.io/<DOCKERHUB_USERNAME>/aura-kometa-handoff as "develop" and
+# "X.Y.Z-develop", unchanged (same digest). Never touches latest, X.Y or X.Y.Z there: those are the stable releases
+# (stable-dockerhub.yml). By hand: run it with a version. Needs the DOCKERHUB_TOKEN secret; without it, it's skipped.
+name: develop to Docker Hub
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Development version already released here, e.g. 1.8.6"
+        required: true
+
+env:
+  HAS_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+  DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
+  IMAGE: aura-kometa-handoff
+
+jobs:
+  copy:
+    if: github.repository_owner != 'mediux-team' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.HAS_TOKEN == 'true'
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Copy the development image
+        if: env.HAS_TOKEN == 'true'
+        env:
+          V: ${{ inputs.version || github.event.workflow_run.head_branch }}
+        run: |
+          V=${V#v}
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.8.6"; exit 1; }
+          from="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE:$V-develop"; to="docker.io/${DOCKERHUB_USER,,}/$IMAGE"
+          src=$(docker buildx imagetools inspect "$from" --format '{{json .Manifest.Digest}}') || { echo "::error::$from not found"; exit 1; }
+          docker buildx imagetools create -t "$to:$V-develop" -t "$to:develop" "$from"
+          for tag in "$V-develop" develop; do
+            d=$(docker buildx imagetools inspect "$to:$tag" --format '{{json .Manifest.Digest}}'); echo "$tag  ghcr $src  docker.io $d"
+            [ "$src" = "$d" ] || { echo "::error::$tag differs"; exit 1; }
+          done

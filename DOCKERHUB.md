@@ -48,9 +48,10 @@ episodes) wait for one line in `episodes.txt` instead of landing on the wrong ep
 
 ## Tags
 
-`latest` (every release), `1.8`-style (bug fixes of that version), `1.8.0`-style (exact). `linux/amd64` and `linux/arm64`. The same
+`latest` (every stable release), `1.8`-style (bug fixes of that version), `1.8.0`-style (exact). `linux/amd64` and `linux/arm64`. The same
 image, with the same tags and digest, is on GHCR as `ghcr.io/mediux-team/aura-kometa-handoff`: these are the stable
-releases. New versions are tested first as development builds (`ghcr.io/fa11en82/aura-kometa-handoff`).
+releases. New versions are tested first as development builds: `develop` (the newest) and
+`1.8.6-develop`-style (exact), also on GHCR as `ghcr.io/fa11en82/aura-kometa-handoff:develop`.
 
 Not using Docker? A ZIP for Linux, macOS and Windows is on the
 [releases page](https://github.com/mediux-team/aura-kometa-handoff/releases).

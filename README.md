@@ -69,7 +69,7 @@ first and move to MediUX's once they're known good, with the same version number
 | | Image |
 |---|---|
 | **Stable** (recommended) | `ghcr.io/mediux-team/aura-kometa-handoff`, or on Docker Hub `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
-| Development | `ghcr.io/fa11en82/aura-kometa-handoff:develop` |
+| Development | `ghcr.io/fa11en82/aura-kometa-handoff:develop`, or on Docker Hub `fa11en82/aura-kometa-handoff:develop` |
 
 The two stable images are the same image, with the same tags and digest. Every stable version was a development
 version first. Since 1.8.6, development builds are named `X.Y.Z-develop` in the log, `--version`
