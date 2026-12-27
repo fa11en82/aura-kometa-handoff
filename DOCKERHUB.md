@@ -1,6 +1,8 @@
 # aura-kometa-handoff
 
-Hands the MediUX artwork you pick in [AURA](https://github.com/mediux-team/aura) over to
+**In short:** you click artwork in AURA, and it stays on your movies and shows in Plex, also after Kometa has run.
+
+It hands the MediUX artwork you pick in [AURA](https://github.com/mediux-team/aura) over to
 [Kometa](https://kometa.wiki)'s asset folders, under the names Kometa looks for, so Kometa keeps your choices
 instead of putting its own assets back over them.
 
@@ -15,6 +17,13 @@ Download its updates (new title cards, replaced posters) reach Kometa's assets o
 **Full documentation, settings and commands:** https://github.com/mediux-team/aura-kometa-handoff
 
 ## Quick start
+
+**New to this?** The full documentation explains [every word used here](https://github.com/mediux-team/aura-kometa-handoff#words-used-here)
+and has a [slower, step-by-step version](https://github.com/mediux-team/aura-kometa-handoff#quick-start). Never used Docker?
+Start with [these basics](https://github.com/fa11en82/helpful-scripts/blob/main/BASICS.md).
+
+1. Add this to your `docker-compose.yml`, and change the folders **on the left** of each `:` to your own. If the file already
+   has a `services:` line, leave out the first line. Keep the spaces at the start of the lines.
 
 ```yaml
 services:
@@ -32,13 +41,27 @@ services:
       - /srv/aura-kometa-handoff:/data          # its own files (state, protected.txt, replaced/, settings)
 ```
 
-In AURA, turn on **Save images locally** with the name templates from the
-[setup steps](https://github.com/mediux-team/aura-kometa-handoff#1-set-up-aura-to-save-images). Then:
+2. In AURA, turn on **Save images locally** with the name templates from the
+[setup steps](https://github.com/mediux-team/aura-kometa-handoff#1-set-up-aura-to-save-images).
+3. Run these one at a time, in the folder that holds the compose file:
 
+Start it:
 ```
 docker compose up -d aura-kometa-handoff
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check     # every line should say ok
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run   # what it would do
+```
+
+Check it (every line should say `ok`):
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check
+```
+
+See what it would do, without doing it:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run
+```
+
+What it has done:
+```
 docker logs aura-kometa-handoff
 ```
 

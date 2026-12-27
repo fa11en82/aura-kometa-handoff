@@ -65,7 +65,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.7"
+VERSION = "1.8.8"
 CHANNEL = ""                 # the development repository's release workflow writes "develop" here; stable builds have none
 VERSION_NAME = VERSION + (f"-{CHANNEL}" if CHANNEL else "")
 HERE = os.path.dirname(os.path.realpath(__file__))

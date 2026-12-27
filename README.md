@@ -5,7 +5,14 @@ backgrounds, season posters and title cards) and keep it in **Kometa's asset fol
 keeps applying it. It works with any Kometa setup that uses assets. It runs as its own small Docker container
 (`ghcr.io/mediux-team/aura-kometa-handoff`), or as a plain Python script.
 
+**In short:** you click artwork in AURA, and it stays on your movies and shows in Plex, also after Kometa has run.
+
+**New to this?** Read [Words used here](#words-used-here), then follow the [Quick start](#quick-start) from top to bottom.
+Never used Docker or typed commands on a server? Start with [these basics](https://github.com/fa11en82/helpful-scripts/blob/main/BASICS.md).
+Every grey box has a **copy button** in its top right corner.
+
 - [Install](#install): [Docker](#docker-recommended), [without Docker](#without-docker), [Windows](#windows)
+- [Words used here](#words-used-here)
 - [Quick start](#quick-start)
 - [How and why it was developed](#how-and-why-it-was-developed)
 - [How it works](#how-it-works)
@@ -27,29 +34,66 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
 - [Troubleshooting](#troubleshooting)
 - [Questions and feedback](#questions-and-feedback)
 
+## Words used here
+
+| Word | Meaning |
+|---|---|
+| **Plex** | The program that shows your movies and shows on your TV |
+| **MediUX** | A website where people share artwork for movies and shows |
+| **AURA** | An app where you browse that artwork and pick what you like for your own library |
+| **Kometa** | A program that runs once a day, makes collections in Plex and sets artwork |
+| **Set** | Artwork by one creator that belongs together, such as the posters and title cards of one show |
+| **Title card** | The picture of one episode. **Background** (or backdrop): the large picture behind a movie or show |
+| **Asset** | An image file in Kometa's `assets` folder. Kometa puts it on the item with the same name |
+| **Staging folder** | The folder where AURA drops its images, and where this tool picks them up |
+| **Library** | A group in Plex, such as Movies or TV Shows |
+| **TMDb** | An online movie and TV database. Each movie and show has a number there, its **TMDb ID** |
+| **Container** | An app that runs in its own box in Docker. **Compose file** (`docker-compose.yml`): the text file that lists your containers |
+| **Host** | The computer or server that Docker runs on |
+| **Log** | The list of messages a program writes about what it did |
+| **Dry run** | It shows what it would do and changes nothing |
+| **S01E02** | Season 1, episode 2. Season 0 (`S00`) holds the specials |
+
 ## Quick start
 
-New to this? These steps take about 15 minutes. Each one says what you should see before going on.
+These steps take about 15 minutes. Each one says what you should see before going on.
+
+You need Plex, AURA and Kometa to be working already. If one isn't, set it up first:
+[AURA's docs](https://mediux-team.github.io/aura/), [Kometa's install guide](https://kometa.wiki/en/latest/kometa/install/overview/).
 
 1. **Tell AURA to save the images it applies.** In AURA's settings, turn on *Save images locally*. Path: a
    folder AURA can write to (for example `/aura-staging` inside AURA's container). Name templates: copy them from the
    [table in step 1](#1-set-up-aura-to-save-images) (the left column, `{{FolderName}}`).
    *You should see:* after you save any poster in AURA, a file such as `Movies/Alien (1979)/poster.jpg` in that folder.
-2. **Add the container.** Copy the [compose example](#docker-recommended) and change the three folders on the left:
+2. **Add the container.** Copy the [compose example](#compose-example) and change the three folders on the left:
    AURA's save folder → `/aura-staging`, Kometa's config folder (the one with `config.yml`) → `/kometa`, and an empty
-   folder of its own → `/data`. Set `user:` to the owner of your Kometa assets (`ls -ln` shows the numbers).
-3. **Start it and check it:**
+   folder of its own → `/data`. Leave the part after each `:` as it is.
+   Set `user:` to the owner of your Kometa assets, so the tool may write there. This shows the owner as two numbers, for
+   example `1000 1000`, which you write as `"1000:1000"` (use your own folder):
+   ```
+   ls -ln /srv/kometa/config
+   ```
+3. **Start it.** Run this in the folder that holds your compose file:
    ```
    docker compose up -d aura-kometa-handoff
+   ```
+   Then check it:
+   ```
    docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check
    ```
    *You should see:* every line `ok` (or `..` for information). A line marked `FIX` says what to change; change it and
    run `--check` again.
-4. **Watch a dry run:** `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run`.
+4. **Watch a dry run:**
+   ```
+   docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run
+   ```
    *You should see:* `would copy Movies/Alien (1979)/poster.jpg -> Movies/Alien (1979).jpg` for each image in staging.
    Nothing is changed yet.
-5. **Let it run.** It runs by itself every 15 minutes (`docker logs aura-kometa-handoff` shows `copied …`). Kometa
-   applies the new assets on its next run.
+5. **Let it run.** You don't have to do anything: it runs by itself every 15 minutes. To see what it did:
+   ```
+   docker logs aura-kometa-handoff
+   ```
+   *You should see:* `copied …` for each image. Kometa puts the new images in Plex on its next run, usually the next night.
 
 That's all most people need. Two things can come up later:
 - **A show waits with "special case, waiting for episodes.txt".** Its title cards are numbered differently from your
@@ -72,6 +116,8 @@ first and move to MediUX's once they're known good, with the same version number
 | **Stable** (recommended) | `ghcr.io/mediux-team/aura-kometa-handoff`, or on Docker Hub `fa11en82/aura-kometa-handoff` (same as `docker.io/fa11en82/aura-kometa-handoff`) |
 | Development (being tested) | `ghcr.io/mediux-team/aura-kometa-handoff:develop`, or on Docker Hub `fa11en82/aura-kometa-handoff:develop` |
 
+**Not sure? Use the first one.** The rest of this part is background; skip to the [compose example](#compose-example).
+
 The two stable images are the same image, with the same tags and digest. Every stable version was a development
 version first, on the `develop` branch; `main` is the stable version. Since 1.8.6, development builds are named
 `X.Y.Z-develop` in the log, `--version` and `--check`, with the image tags `develop` (the newest) and `X.Y.Z-develop`;
@@ -81,6 +127,10 @@ Docker Hub is the one NAS apps such as Synology Container Manager, Unraid's Apps
 anonymous pulls per IP address, which a container that updates daily won't reach. GHCR has no such limit for public
 images.
 
+#### Compose example
+
+Add this to your `docker-compose.yml`. If the file already has a `services:` line, leave out the first line here and paste
+the rest under your other containers. Keep the spaces at the start of the lines exactly as they are.
 ```yaml
 services:
   aura-kometa-handoff:
@@ -98,7 +148,7 @@ services:
 ```
 Use your own folders on the left. With Kometa's usual layout (`config.yml` and `assets/` in its config folder) that's
 all the setup it needs; [step 1](#1-set-up-aura-to-save-images) sets up AURA. A fuller example with the optional
-settings is in [docker-compose.example.yml](docker-compose.example.yml). Logs: `docker logs aura-kometa-handoff`.
+settings is in [docker-compose.example.yml](docker-compose.example.yml).
 The container is marked unhealthy if no run has finished for two intervals. Images: `linux/amd64` and `linux/arm64`;
 tags `latest`, `1.8`, `1.8.0` on both registries.
 
@@ -110,11 +160,14 @@ tags `latest`, `1.8`, `1.8.0` on both registries.
 | **Just the script** | [aura-kometa-handoff.py](https://github.com/mediux-team/aura-kometa-handoff/raw/main/aura-kometa-handoff.py), right-click → *Save link as* |
 
 Python 3.8 or newer, nothing else to install. For example into Kometa's config folder, to run it inside Kometa's
-container (which already has Python):
+container (which already has Python). Replace `/path/to/kometa/config` with your own folder:
 ```
 cd /path/to/kometa/config
 curl -fsSL -o aura-kometa-handoff.zip https://github.com/mediux-team/aura-kometa-handoff/releases/latest/download/aura-kometa-handoff.zip
-unzip aura-kometa-handoff.zip                 # makes an aura-handoff/ folder
+unzip aura-kometa-handoff.zip
+```
+That makes a folder called `aura-handoff`. Then make your own settings file from the example:
+```
 cp aura-handoff/aura-handoff.ini.example aura-handoff/aura-handoff.ini
 ```
 To update, download it again: your `aura-handoff.ini`, `protected.txt` and state aren't in the ZIP, so they're kept.
@@ -137,16 +190,29 @@ The script runs on Windows too (Plex, AURA and Kometa can be anywhere it can rea
      kometa_config = C:\Kometa\config\config.yml
      ```
      If AURA runs in Docker Desktop, `staging` is the Windows folder you mapped to AURA's save path.
-  4. Test it in a Command Prompt in that folder: `aura-handoff.bat --check`, then `aura-handoff.bat --dry-run`.
+  4. Test it. Open the folder in File Explorer, click the address bar, type `cmd` and press Enter: a black window (the
+     Command Prompt) opens in that folder. Check the setup:
+     ```
+     aura-handoff.bat --check
+     ```
+     Every line should say `ok`. Then see what it would do:
+     ```
+     aura-handoff.bat --dry-run
+     ```
   5. Run it every 15 minutes with Task Scheduler. In a Command Prompt:
      ```
      schtasks /Create /TN "AURA hand-off" /SC MINUTE /MO 15 /TR "\"C:\AURA\aura-handoff\aura-handoff.bat\""
      ```
      `aura-handoff.bat` without arguments runs it once and adds the output to `aura-handoff.log` next to it. To stop
      the window flashing up, open the task in Task Scheduler and choose *Run whether user is logged on or not*.
-     Or leave a window open with `py -3 aura-kometa-handoff.py --loop`.
+     Or keep it running in an open window instead:
+     ```
+     py -3 aura-kometa-handoff.py --loop
+     ```
 
 ## How and why it was developed
+
+*Background reading. You don't need it to use the tool.*
 
 ### The problem
 
@@ -206,6 +272,8 @@ On my server it has handed several thousand images over to Kometa since December
 
 ## How it works
 
+AURA saves the image in the staging folder. This tool asks Plex what the item's folder is called, and copies the image to
+Kometa's folder under that name. Kometa then finds it and puts it in Plex:
 ```
 AURA ── saves by TMDb ID ──▶ <staging>/Movies/348/poster.jpg
                                         │
@@ -213,6 +281,9 @@ aura-kometa-handoff.py (every 15 min):  │ asks Plex: TMDb 348 in Movies = fold
                                         ▼
                              <assets>/Movies/Alien (1979).jpg ──▶ Kometa applies it on its next run
 ```
+
+Kometa can keep all images of a library in one folder (**flat**) or give each item a folder of its own (**folders**). The line
+`asset_folders:` in Kometa's `config.yml` says which one you use. The names then are:
 
 | AURA saves | Kometa `asset_folders: false` (`layout = flat`) | Kometa `asset_folders: true` (`layout = folders`) |
 |---|---|---|
@@ -248,7 +319,7 @@ for a [leftover it removed](#leftovers-in-plex) it puts Plex's own image back (`
 
 ## What you need
 
-- AURA and Kometa, with Kometa using assets (`asset_directory` in its config).
+- AURA and Kometa, both working, with Kometa using assets: its `config.yml` has a line `asset_directory`.
 - Plex. The script reads the Plex address and token from Kometa's `config.yml` (or you can set them).
 - Docker, or Python 3.8 or newer (Kometa's container already has it). It runs anywhere that can see AURA's staging
   folder and Kometa's asset folder and reach Plex.
@@ -257,8 +328,9 @@ for a [leftover it removed](#leftovers-in-plex) it puts Plex's own image back (`
 
 ### 1. Set up AURA to save images
 
-In AURA's settings, turn on **saving images locally**, set the path to a folder of its own (here `/aura-staging`
-inside the AURA container), and set the name templates. Since AURA 1.1.x, AURA can name the folder after the
+Open AURA in your browser and go to its settings. Turn on **saving images locally**, set the path to a folder of its own (here `/aura-staging`
+inside the AURA container), and set the name templates. A name template tells AURA what to call each file. **Copy the middle
+column of this table**, one box after the other. AURA fills in the parts between `{{ }}` itself. Since AURA 1.1.x, AURA can name the folder after the
 movie's or show's **folder on disk** (`{{FolderName}}`), the name Kometa uses; that's the recommended setup:
 
 | Image | Name template (recommended, AURA 1.1.x) | Or by TMDb ID (any AURA version) |
@@ -329,7 +401,7 @@ AURA's staging folder needs to be a folder on your server that AURA can write to
 The hand-off reads `/kometa/config.yml` (Plex url/token, Discord webhook) and writes to `/kometa/assets`.
 
 **Inside Kometa's container** (the ZIP): add the staging folder to Kometa's volumes with the same path, then recreate
-Kometa (`docker compose up -d kometa`):
+Kometa with the command below the example:
 ```yaml
   kometa:
     image: kometateam/kometa
@@ -337,10 +409,14 @@ Kometa (`docker compose up -d kometa`):
       - /srv/kometa/config:/config               # config.yml, assets/, and aura-handoff/ from the ZIP
       - /srv/aura/staging:/aura-staging          # add this: the same folder, same path
 ```
+```
+docker compose up -d kometa
+```
 
 ### 3. Settings
 
-Every setting is optional; with Kometa's usual layout, the defaults already fit. Set them in either place:
+**You can skip this part at first.** Every setting is optional; with Kometa's usual layout, the defaults already fit. When you
+want to change one, set it in either place:
 - **`aura-handoff.ini`**: copy `aura-handoff.ini.example`. Docker: put it in `/data`; ZIP: next to the script.
 - **Environment variables**, which win over the file: `HANDOFF_` + the setting's name in capitals
   (`HANDOFF_AURA_DB`, `HANDOFF_HOLD_HOURS`, `HANDOFF_LAYOUT`…), `HANDOFF_PLEX_URL` / `HANDOFF_PLEX_TOKEN` for `[plex]`,
@@ -391,10 +467,16 @@ libraries:
 
 ### 4. Test it
 
+Check the setup:
 ```
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check
+```
+See what it would do, without doing it:
+```
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run
-# ZIP inside Kometa's container:
+```
+If you use the ZIP inside Kometa's container, check it like this instead:
+```
 docker exec kometa python3 /config/aura-handoff/aura-kometa-handoff.py --check
 ```
 `--check` shows each folder, whether Plex answers, which libraries are in staging and where they'll go. Lines marked
@@ -404,11 +486,17 @@ without `--dry-run`, and look for the file in your assets.
 ### 5. How often it runs
 
 **Docker:** every `INTERVAL` (default `15m`; `90s`, `1h`… work too, at least 1 minute), starting when the container
-starts. `docker stop` stops it straight away. To try something without waiting, run it once next to the running
-container: `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py` (overlapping runs are fine: a run
-that starts while another is busy just exits). To start it in dry-run mode, set the command to `--loop --dry-run`.
+starts. To try something without waiting, run it once now:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py
+```
+That's safe while the container is running: a run that starts while another is busy just exits. To start it in dry-run mode, set the command to `--loop --dry-run`.
 
-**ZIP:** from the host's cron, `crontab -e`:
+**ZIP:** use cron, the scheduler built into Linux. Open your schedule:
+```
+crontab -e
+```
+Paste this line at the end of the file that opens (with your own folders), then save and close it:
 ```
 */15 * * * * docker exec -u 1000:1000 kometa python3 /config/aura-handoff/aura-kometa-handoff.py >> /srv/kometa/config/aura-handoff/aura-handoff.log 2>&1
 ```
@@ -418,7 +506,10 @@ the files are owned by the container's user, often root. Or run it with Python d
 ```
 */15 * * * * python3 /srv/aura-handoff/aura-kometa-handoff.py >> /srv/aura-handoff/aura-handoff.log 2>&1
 ```
-Or keep it running with `python3 aura-kometa-handoff.py --loop` (uses `INTERVAL` from the environment).
+Or keep it running (it uses `INTERVAL` from the environment):
+```
+python3 aura-kometa-handoff.py --loop
+```
 Kometa picks the images up on its next run.
 
 ## Commands
@@ -442,48 +533,125 @@ Kometa picks the images up on its next run.
 ### One-off use
 
 **Docker, container running** (`docker exec` uses the container's own settings and user):
+
+Test the setup:
 ```
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check      # test the setup
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run    # what it would do now
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py              # run now, don't wait for the schedule
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --health     # when the last run finished
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check
+```
+
+What it would do now:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --dry-run
+```
+
+Run now, don't wait for the schedule:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py
+```
+
+When the last run finished:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --health
+```
+
+Show the version:
+```
 docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --version
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --fix-episodes --dry-run   # cards on the wrong episode
-docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --reset-plex "TV Shows/Severance (2022)_Season03"   # Plex still shows a removed image
-docker logs aura-kometa-handoff --tail 50                                        # what it has done
-docker logs -f aura-kometa-handoff                                               # follow it live
+```
+
+Cards on the wrong episode:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --fix-episodes --dry-run
+```
+
+Plex still shows a removed image:
+```
+docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --reset-plex "TV Shows/Severance (2022)_Season03"
+```
+
+What it has done:
+```
+docker logs aura-kometa-handoff --tail 50
+```
+
+Follow it live:
+```
+docker logs -f aura-kometa-handoff
 ```
 
 **Docker, without a running container** (same volumes as in the compose file; `--once` so it exits):
+
+Test the setup:
 ```
 docker run --rm -u 1000:1000 -v /srv/aura/staging:/aura-staging -v /srv/kometa/config:/kometa \
   -v /srv/aura-kometa-handoff:/data ghcr.io/mediux-team/aura-kometa-handoff --check
+```
+
+One run:
+```
 docker run --rm -u 1000:1000 -v /srv/aura/staging:/aura-staging -v /srv/kometa/config:/kometa \
   -v /srv/aura-kometa-handoff:/data ghcr.io/mediux-team/aura-kometa-handoff --once
 ```
 
 **Python on Linux or macOS** (from the folder with the script, or give its full path):
+
+Test the setup:
 ```
 python3 aura-kometa-handoff.py --check
+```
+
+What it would do now:
+```
 python3 aura-kometa-handoff.py --dry-run
+```
+
+One run:
+```
 python3 aura-kometa-handoff.py
+```
+
+Use another settings file:
+```
 python3 aura-kometa-handoff.py --config /srv/aura-handoff/other.ini --dry-run
-HANDOFF_HOLD_HOURS=never python3 aura-kometa-handoff.py --dry-run   # try a setting without editing the ini
+```
+
+Try a setting without editing the ini:
+```
+HANDOFF_HOLD_HOURS=never python3 aura-kometa-handoff.py --dry-run
 ```
 
 **Inside Kometa's container** (the ZIP unpacked into Kometa's config folder):
+
+Test the setup:
 ```
 docker exec kometa python3 /config/aura-handoff/aura-kometa-handoff.py --check
+```
+
+One run:
+```
 docker exec -u 1000:1000 kometa python3 /config/aura-handoff/aura-kometa-handoff.py
 ```
 
 **Windows** (Command Prompt in the unzipped folder):
+
+Test the setup:
 ```
 aura-handoff.bat --check
+```
+
+What it would do now:
+```
 aura-handoff.bat --dry-run
-aura-handoff.bat                       :: one run, output added to aura-handoff.log
-py -3 aura-kometa-handoff.py --check   :: the same without the .bat
-type aura-handoff.log                  :: what it has done
+```
+
+One run (its messages are added to `aura-handoff.log`):
+```
+aura-handoff.bat
+```
+
+Read what it has done:
+```
+type aura-handoff.log
 ```
 
 ### Scheduled use
@@ -494,25 +662,49 @@ type aura-handoff.log                  :: what it has done
       - INTERVAL=15m           # 90s, 15m, 1h… (at least 1 minute)
     # command: ["--loop", "--dry-run"]    # try it out first: dry runs on the schedule
 ```
+
+Start (or apply compose changes):
 ```
-docker compose up -d aura-kometa-handoff              # start (or apply compose changes)
-docker compose restart aura-kometa-handoff            # restart (settings in the ini apply without this)
-docker compose stop aura-kometa-handoff               # pause the schedule
-docker compose pull aura-kometa-handoff && docker compose up -d aura-kometa-handoff   # update
-docker inspect --format '{{.State.Health.Status}}' aura-kometa-handoff                 # healthy / unhealthy
+docker compose up -d aura-kometa-handoff
+```
+
+Restart (settings in the ini apply without this):
+```
+docker compose restart aura-kometa-handoff
+```
+
+Pause the schedule:
+```
+docker compose stop aura-kometa-handoff
+```
+
+Update:
+```
+docker compose pull aura-kometa-handoff && docker compose up -d aura-kometa-handoff
+```
+
+Healthy / unhealthy:
+```
+docker inspect --format '{{.State.Health.Status}}' aura-kometa-handoff
 ```
 Watchtower or similar can keep it updated: `latest` follows every release, `1.8` only bug fixes of 1.8.
 
-**cron on Linux or macOS** (`crontab -e`):
+**cron on Linux or macOS.** Open your schedule, and paste **one** of the two lines below at the end of the file:
 ```
-# Python on the host
+crontab -e
+```
+With Python on the host:
+```
 */15 * * * * python3 /srv/aura-handoff/aura-kometa-handoff.py >> /srv/aura-handoff/aura-handoff.log 2>&1
-# or inside Kometa's container (-u: the owner of your asset folder, see ls -ln)
+```
+Or inside Kometa's container (`-u` is the owner of your asset folder):
+```
 */15 * * * * docker exec -u 1000:1000 kometa python3 /config/aura-handoff/aura-kometa-handoff.py >> /srv/kometa/config/aura-handoff/aura-handoff.log 2>&1
 ```
 Remove the line again with `crontab -e` to stop it.
 
-**systemd** (Linux, instead of cron), as your user: `~/.config/systemd/user/aura-handoff.service`
+**systemd** (Linux, instead of cron; for people who know it). As your user, make the file
+`~/.config/systemd/user/aura-handoff.service` with this in it:
 ```ini
 [Unit]
 Description=AURA -> Kometa hand-off
@@ -525,25 +717,60 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 ```
+
+Make systemd read the new file:
 ```
 systemctl --user daemon-reload
-systemctl --user enable --now aura-handoff     # start now and at every boot (loginctl enable-linger $USER: also when logged out)
-journalctl --user -u aura-handoff -f           # its log
-systemctl --user disable --now aura-handoff    # stop it
+```
+
+Start now and at every boot (loginctl enable-linger $USER: also when logged out):
+```
+systemctl --user enable --now aura-handoff
+```
+
+Its log:
+```
+journalctl --user -u aura-handoff -f
+```
+
+Stop it:
+```
+systemctl --user disable --now aura-handoff
 ```
 
 **Windows Task Scheduler** (Command Prompt):
+
+Make the task (it runs every 15 minutes):
 ```
 schtasks /Create /TN "AURA hand-off" /SC MINUTE /MO 15 /TR "\"C:\AURA\aura-handoff\aura-handoff.bat\""
-schtasks /Run /TN "AURA hand-off"                  :: run it now
-schtasks /Query /TN "AURA hand-off" /V /FO LIST    :: last and next run
-schtasks /Change /TN "AURA hand-off" /DISABLE      :: pause (/ENABLE to resume)
-schtasks /Delete /TN "AURA hand-off" /F            :: remove it
+```
+
+Run it now:
+```
+schtasks /Run /TN "AURA hand-off"
+```
+
+Last and next run:
+```
+schtasks /Query /TN "AURA hand-off" /V /FO LIST
+```
+
+Pause (/ENABLE to resume):
+```
+schtasks /Change /TN "AURA hand-off" /DISABLE
+```
+
+Remove it:
+```
+schtasks /Delete /TN "AURA hand-off" /F
 ```
 To stop a window flashing up every 15 minutes, open the task in Task Scheduler and choose *Run whether user is
 logged on or not*.
 
-**Any system, kept running in a window:** `python3 aura-kometa-handoff.py --loop` (Windows: `py -3 aura-kometa-handoff.py --loop`). Ctrl+C stops it.
+**Any system, kept running in a window.** Ctrl+C stops it. On Windows, type `py -3` instead of `python3`:
+```
+python3 aura-kometa-handoff.py --loop
+```
 
 ### Environment variables
 
@@ -584,11 +811,14 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | get an image back that was moved out | it's in `replaced/<date>/Unplaced/`, named after its staging path |
 | drop an image that's waiting for its collection | delete it from AURA's staging folder |
 | check everything again from scratch | stop it, delete `state.json`, start it (identical files aren't copied twice; reported problems are posted again) |
-| see what it remembers | `python3 -m json.tool state.json` in its data folder |
 | Plex still shows an image that's no longer in Kometa's folder | `--reset-plex "<Library>/<folder name>_<image>"`, see [Leftovers in Plex](#leftovers-in-plex) |
 | see what it did | `docker logs aura-kometa-handoff`, `aura-handoff.log`, or the Discord channel |
 
 ## Special cases: episodes.txt
+
+**When do you need this?** Only when the log or Discord says `special case, waiting for episodes.txt`. Then the numbers of a show's
+title cards don't match the numbers in your Plex, and you choose which numbers are right. You write that choice as one line in a
+text file called `episodes.txt`. If the file doesn't exist yet, make it.
 
 MediUX sets are numbered like TMDb. Your library may number episodes differently: TVDB order (most anime), DVD
 order, or specials that are really regular episodes. Copied by number, a title card then lands on the wrong episode.
@@ -824,6 +1054,9 @@ AURA may create the same collection again the next time it saves that set; the n
 
 ## Leftovers from an older set
 
+A **leftover** is an image from artwork you used before, which the new artwork has nothing for. This part cleans those up. It's
+optional and off until you turn it on.
+
 The hand-off replaces image by image. Without this option, an item that had a poster, background and season
 posters from one set, and then gets a set with only a poster, keeps the old background and season posters: a mix of
 two sets.
@@ -844,11 +1077,20 @@ set for, protected items and images, collections, items whose images are still w
 an image the set should give isn't in Kometa's folder yet, and title cards and season images of a show with an
 `episodes.txt` line unless the whole set came in with that run (1.8.5). Only items that get a new set from now on are cleaned.
 
-Give the script read access to the database, for example:
+**To turn it on in Docker**, add two lines to the hand-off in your compose file: one under `environment:` and one under
+`volumes:` (use your own AURA config folder on the left):
 ```yaml
-      - /srv/aura/config:/aura-config:ro          # then: aura_db = /aura-config/AURA.db (HANDOFF_AURA_DB)
+    environment:
+      - HANDOFF_AURA_DB=/aura-config/AURA.db
+    volumes:
+      - /srv/aura/config:/aura-config:ro          # ":ro" means it can read the folder but not change it
 ```
-`--check` shows whether it can read it.
+Then apply it:
+```
+docker compose up -d aura-kometa-handoff
+```
+`--check` shows whether it can read it. Without Docker, set `aura_db` under `[paths]` in `aura-handoff.ini` to the full path of
+`AURA.db`.
 
 ### Leftovers in Plex
 
@@ -897,7 +1139,7 @@ replace it with the set's image.
 | one image from **another set** (the set you use has a wrong title card, say) | Don't save the second set for it. Put the image in Kometa's folder yourself and protect it, [as below](#one-image-from-another-set) |
 | images for a season your set doesn't have (specials by another creator, say) | The same: [as below](#one-image-from-another-set), one `protected.txt` line for each image |
 
-**What the hand-off does with them** (needs `[paths] aura_db`, 1.8.7 or newer):
+**What the hand-off does with them** (with [leftover cleanup](#leftovers-from-an-older-set) turned on, 1.8.7 or newer):
 - A standalone image saved in AURA is never a leftover, also when the saved set has nothing for that spot. Before
   1.8.7 it was moved to `replaced/` the next time an image of that item came in; use 1.8.7 or newer if you save any.
 - A standalone title card doesn't make the set count for that card's season, so other cards you have there stay too.
@@ -910,7 +1152,9 @@ replace it with the set's image.
 
 ### One image from another set
 
-1. **Get the image.** Open the other set on MediUX and download the one image.
+Say your set's card for season 10, episode 6 is wrong, and another set has the right one.
+
+1. **Get the image.** Open the other set on the MediUX website and download the one image to your computer.
 2. **Check its number.** MediUX numbers episodes like TMDb. Look up which number *your* Plex has for that episode title;
    specials often differ.
 3. **Protect the spot first**, so nothing replaces the image between two steps. In `protected.txt`:
@@ -927,14 +1171,15 @@ replace it with the set's image.
 
 Kometa applies the image on its next run. The image doesn't update by itself: if its creator changes it, repeat step 4.
 
-*For scripts:* AURA's API can save an image from any set as a standalone image, which keeps it known to AURA (and lets
+*For people who write scripts (skip this otherwise):* AURA's API can save an image from any set as a standalone image, which keeps it known to AURA (and lets
 it auto-update): `POST /api/download/queue/item` with the item, an empty `poster_sets` list and the image in `assets`,
 see AURA's API documentation. Then `protected.txt` isn't needed for a hand-off of 1.8.7 or newer.
 
 ## Protecting your own artwork
 
-If you made a poster yourself and don't want AURA's to replace it, add a line to `protected.txt` (in the `data`
-folder, next to the script by default):
+If you made a poster yourself and don't want AURA's to replace it, add a line to a text file called `protected.txt`. If the file
+doesn't exist yet, make it. In Docker it goes in the folder you mapped to `/data` (`/srv/aura-kometa-handoff` in the example);
+without Docker, next to the script. Lines that start with `#` are notes for yourself:
 ```
 # the whole item: poster, background, seasons, title cards
 Movies/Alien (1979)
@@ -981,6 +1226,8 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `.last-run` | when the last run finished; the Docker healthcheck reads it |
 
 ## Troubleshooting
+
+**First step for any problem:** run `--check` ([how](#4-test-it)). Lines marked `FIX` tell you what to change.
 
 | Message | What to do |
 |---|---|

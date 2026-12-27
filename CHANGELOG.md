@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.8 (2026-12-27)
+
+Documentation only; the script works the same as 1.8.7.
+
+- Documentation reworded for beginners: a list of the words used, a slower quick start, where each file goes, and one command per box, so the copy button copies just that command.
+
 ## 1.8.7 (2026-12-27)
 
 - **Standalone images are kept:** AURA can save a single image for one spot of an item next to its set, such as one title card or season poster by another creator. Leftover cleanup only looked at the saved set, so a standalone image the set has no image for was moved to `replaced/` the next time something of that item came in. It now reads AURA's saved standalone images too and leaves them alone. A standalone title card doesn't make the set count for its season, so your own specials stay as well. Images removed this way are in `replaced/<date>/` for 14 days. AURA versions without standalone images work as before.
