@@ -20,6 +20,7 @@ keeps applying it. It works with any Kometa setup that uses assets. It runs as i
 - [Collections (new in AURA 1.1.0)](#collections-new-in-aura-110): [waiting for a collection](#waiting-for-a-collection),
   [collections AURA creates](#collections-aura-creates)
 - [Leftovers from an older set](#leftovers-from-an-older-set): [leftovers in Plex](#leftovers-in-plex)
+- [Standalone images, and images from more than one set](#standalone-images-and-images-from-more-than-one-set)
 - [Protecting your own artwork](#protecting-your-own-artwork)
 - [Should AURA also change Plex?](#should-aura-also-change-plex)
 - [Files it keeps](#files-it-keeps)
@@ -187,6 +188,7 @@ actually happened:
 | 1.4 | AURA **created its own Plex collections** ("The Avengers Collection") next to Kometa's ("The Avengers"), and locked the movies' Collection field | Optional: those collections are ignored and deleted, and the field is unlocked again |
 | 1.5 | Running it meant a cron line on the host and `docker exec` into Kometa; it couldn't run on Windows at all | Its own Docker image with a schedule and healthcheck; settings as environment variables; Windows support with a `.bat` launcher |
 | 1.6 | Its Discord posts belonged in AURA's channel, not Kometa's | `discord_webhook = aura` reads AURA's own webhook |
+| 1.8 | AURA can save a single **standalone image** next to a set (one title card by another creator); the set doesn't have it, so it looked like a leftover | Standalone images saved in AURA are kept |
 | 1.8 | A leftover removed from Kometa's folder kept showing in Plex: Kometa had uploaded it, and with the asset gone Kometa does nothing more | Plex's own image (from its agent) is put back for each removed leftover; `--reset-plex` does the same for any image by hand |
 | 1.7 | AURA learned `{{FolderName}}` and new image types; title cards landed on the wrong episode when a library numbers episodes differently (Firefly's DVD order, anime in TVDB order), or AURA skipped them altogether; a poster-only set removed the existing background | Folder-name staging and editions; logos, square art and season backdrops; special cases wait for `episodes.txt` instead of being guessed; title cards AURA skips (Plex numbers the show differently) are fetched, and followed for Auto Download sets; leftovers only of image types you took from a set |
 
@@ -576,6 +578,7 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | To… | Do this |
 |---|---|
 | use AURA's image after all, for a protected item | remove its line from `protected.txt`; it's applied on the next run if it's still in staging |
+| use one image from another set (a wrong title card in yours) | [Images from more than one set](#one-image-from-another-set) |
 | keep your own poster | add `<Library>/<folder name>` (or `Collections/<name>`) to `protected.txt` |
 | undo a replacement | copy the file from `replaced/<date>/<library>/` back under its original name (without ` [date time]`) |
 | get an image back that was moved out | it's in `replaced/<date>/Unplaced/`, named after its staging path |
@@ -833,6 +836,7 @@ background, logo, square art, season posters and backdrops, title cards):
 |---|---|
 | chose it from a set | kept if the set has it, removed if not (e.g. `Season03` when the set has seasons 1-2). Title cards: only in the seasons the set has title cards for, so a set for season 1 leaves your specials alone |
 | chose it, but no set has one yet (AURA's "Future" line) | kept until a set has one |
+| saved a [standalone image](#standalone-images-and-images-from-more-than-one-set) for that spot | kept, whatever the set has (1.8.7) |
 | didn't choose it | kept: it isn't from that set (before 1.7.0 it was removed when no saved set had that type, so a poster-only set removed your background) |
 
 Removed images go to `replaced/<date>/` like replaced ones (kept 14 days). Never touched: items AURA has no saved
@@ -878,6 +882,54 @@ builds the overlay on Plex's own image.
 
 `--reset-plex` refuses an image whose asset is still in Kometa's folder: Kometa owns that one, and a reset would only
 last until Kometa uploads the asset again. Try it with `--dry-run` first: it shows which image it would pick.
+
+## Standalone images, and images from more than one set
+
+In AURA **one set owns each image type** of an item. A show can have its posters from one set and its title cards from
+another, but not title cards from two sets: saving title cards from a second set takes the type away from the first,
+and [leftover cleanup](#leftovers-from-an-older-set) then follows the second. A **standalone image** is the exception:
+AURA saves it for one spot (season 2's poster, the title card of S01E03) next to the set, and Auto Download doesn't
+replace it with the set's image.
+
+| You want | Do this |
+|---|---|
+| an image a creator uploaded on its own, not in a set | Pick it under *Standalone images* on the item's page in AURA. The hand-off places it like any other image and cleanup keeps it. Nothing else to do |
+| one image from **another set** (the set you use has a wrong title card, say) | Don't save the second set for it. Put the image in Kometa's folder yourself and protect it, [as below](#one-image-from-another-set) |
+| images for a season your set doesn't have (specials by another creator, say) | The same: [as below](#one-image-from-another-set), one `protected.txt` line for each image |
+
+**What the hand-off does with them** (needs `[paths] aura_db`, 1.8.7 or newer):
+- A standalone image saved in AURA is never a leftover, also when the saved set has nothing for that spot. Before
+  1.8.7 it was moved to `replaced/` the next time an image of that item came in; use 1.8.7 or newer if you save any.
+- A standalone title card doesn't make the set count for that card's season, so other cards you have there stay too.
+- It goes through [episode matching](#special-cases-episodestxt) like the set's cards: its number is TMDb's.
+- If you delete it in AURA, it's an ordinary image again: the next cleanup removes it if your set has no image there
+  (and has that type, and for title cards that season).
+
+**Downloading the set again:** AURA's download window replaces standalone images with the set's own, unless you turn on
+*Keep Standalone Images* in that window. Auto Download always keeps them.
+
+### One image from another set
+
+1. **Get the image.** Open the other set on MediUX and download the one image.
+2. **Check its number.** MediUX numbers episodes like TMDb. Look up which number *your* Plex has for that episode title;
+   specials often differ.
+3. **Protect the spot first**, so nothing replaces the image between two steps. In `protected.txt`:
+   ```
+   # title card from another set: the saved set's card is for the wrong episode
+   TV Shows/Show Name (2010)_S10E06
+   ```
+4. **Put the image in Kometa's folder** under that name, next to the others: `TV Shows/Show Name (2010)_S10E06.jpg`
+   (with `layout = folders`: `TV Shows/Show Name (2010)/S10E06.jpg`). Remove an older file with the same name and
+   another extension (`.png`, `.webp`), or Kometa may pick that one.
+5. **Leave the first set as it is in AURA**, with Auto Download on if you like. New versions of the set are placed
+   everywhere except on the protected spot. When the set brings an image for it, Discord tells you once that it wasn't
+   applied; that's expected.
+
+Kometa applies the image on its next run. The image doesn't update by itself: if its creator changes it, repeat step 4.
+
+*For scripts:* AURA's API can save an image from any set as a standalone image, which keeps it known to AURA (and lets
+it auto-update): `POST /api/download/queue/item` with the item, an empty `poster_sets` list and the image in `assets`,
+see AURA's API documentation. Then `protected.txt` isn't needed for a hand-off of 1.8.7 or newer.
 
 ## Protecting your own artwork
 
@@ -932,6 +984,8 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 
 | Message | What to do |
 |---|---|
+| A single title card or season poster you added in AURA disappeared again | it was a standalone image and the hand-off is older than 1.8.7: update, copy it back from `replaced/<date>/`, see [Standalone images](#standalone-images-and-images-from-more-than-one-set) |
+| All title cards changed after you saved a second set for one episode | the second set now owns the title cards: save the first set's title cards again in AURA, then see [One image from another set](#one-image-from-another-set) |
 | `not found in Plex by TMDb ID` | The item isn't in that Plex library, or Plex matched it to another TMDb entry. Fix the match in Plex; the image is retried every run |
 | `unexpected file name` | AURA's name templates differ from [step 1](#1-set-up-aura-to-save-images) |
 | `'X' in staging isn't a handled Plex library or one of its root folders` (`--check`) | The top folder isn't a Plex library's name or root folder name, or `[libraries]` leaves that library out. Only collection images in it are used |

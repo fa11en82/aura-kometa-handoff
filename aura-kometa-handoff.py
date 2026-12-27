@@ -65,7 +65,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.6"
+VERSION = "1.8.7"
 CHANNEL = ""                 # the development repository's release workflow writes "develop" here; stable builds have none
 VERSION_NAME = VERSION + (f"-{CHANNEL}" if CHANNEL else "")
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -1065,6 +1065,27 @@ def aura_plan(s, lib, tmdb):
     return plan
 
 
+def aura_standalone(s, lib, tmdb):
+    """{image type: keys} of an item's standalone images: AURA keeps each for its own spot next to the saved set (a
+    title card by another creator, say). AURA.db: SavedAssets, -1 = no season/episode; {} when AURA is older."""
+    import sqlite3
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+    try:
+        if not c.execute("select 1 from sqlite_master where type = 'table' and name = 'SavedAssets'").fetchone():
+            return {}
+        rows = c.execute("select image_type, season_number, episode_number from SavedAssets where tmdb_id = ? and "
+                         "library_title = ?", (str(tmdb), lib)).fetchall()
+    finally:
+        c.close()
+    out = {}
+    for t, sn, en in rows:
+        if t in ("season_poster", "season_backdrop"): key = f"S{sn}"
+        elif t == "titlecard": key = f"S{sn}E{en}"
+        else: key = t
+        out.setdefault(t, set()).add(key)
+    return out
+
+
 def item_images(s, libdir, folder):
     """{(type, key): [paths]} of one item's images in Kometa's folder"""
     out = {}
@@ -1101,6 +1122,7 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, rem
             continue
         try:
             plan = aura_plan(s, lib, tmdb)
+            alone = aura_standalone(s, lib, tmdb) if plan else {}
         except Exception as e:
             log(f"leftovers: couldn't read AURA's database ({type(e).__name__}: {e})")
             return n
@@ -1111,12 +1133,14 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, rem
             # special case: without the whole set in this run (say only its logo came) it isn't known where the
             # set's cards went, and the ones episodes.txt put under other numbers would look like leftovers
             for t in ("titlecard", "season_poster", "season_backdrop"):
-                if isinstance(plan.get(t), set) and not plan[t] <= set(emap or {}):
+                if isinstance(plan.get(t), set) and not (plan[t] | alone.get(t, set())) <= set(emap or {}):
                     plan[t] = "keep"
         if emap:                                          # special case placed by episodes.txt: compare where they went
             for t in ("titlecard", "season_poster", "season_backdrop"):
                 if isinstance(plan.get(t), set):
                     plan[t] = {emap.get(k, k) for k in plan[t]} - {None}
+                if t in alone:
+                    alone[t] = {emap.get(k, k) for k in alone[t]} - {None}
         libdir = s.library_dir(lib)
         for folder in names:
             if f"{lib}/{folder}" in prot:
@@ -1128,7 +1152,7 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, rem
             def leftover(t, k):
                 if plan.get(t) == "remove":
                     return True
-                if not isinstance(plan.get(t), set) or k in plan[t]:
+                if not isinstance(plan.get(t), set) or k in plan[t] or k in alone.get(t, ()):
                     return False
                 return t != "titlecard" or re.match(r"S(\d+)E", k).group(1) in tc_seasons
             left = [x for (t, k), xs in imgs.items() for x in xs if leftover(t, k)]

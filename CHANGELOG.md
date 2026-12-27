@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.7 (2026-12-27)
+
+- **Standalone images are kept:** AURA can save a single image for one spot of an item next to its set, such as one title card or season poster by another creator. Leftover cleanup only looked at the saved set, so a standalone image the set has no image for was moved to `replaced/` the next time something of that item came in. It now reads AURA's saved standalone images too and leaves them alone. A standalone title card doesn't make the set count for its season, so your own specials stay as well. Images removed this way are in `replaced/<date>/` for 14 days. AURA versions without standalone images work as before.
+- README: new section on standalone images and on using one image from another set without taking the type away from the set you have.
+
 ## 1.8.6 (2026-12-25)
 
 - **Development builds say so:** builds from the development repository are named `X.Y.Z-develop` in the log, `--version` and `--check`, and have the image tags `develop` (the newest) and `X.Y.Z-develop`. Stable builds (MediUX's repository) show just `X.Y.Z`, and `latest` there is the newest stable version. Nothing else changed.
