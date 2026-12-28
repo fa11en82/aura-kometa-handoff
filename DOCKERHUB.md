@@ -22,6 +22,10 @@ Download its updates (new title cards, replaced posters) reach Kometa's assets o
 and has a [slower, step-by-step version](https://github.com/mediux-team/aura-kometa-handoff#quick-start). Never used Docker?
 Start with [these basics](https://github.com/fa11en82/helpful-scripts/blob/main/BASICS.md).
 
+**Before you start:** AURA and Kometa must be working already. If one isn't, set it up first:
+[AURA's install guide](https://mediux-team.github.io/aura/installation/), [Kometa's install guide](https://kometa.wiki/en/latest/kometa/install/), and
+[Kometa's page about assets](https://kometa.wiki/en/latest/kometa/guides/assets/).
+
 1. Add this to your `docker-compose.yml`, and change the folders **on the left** of each `:` to your own. If the file already
    has a `services:` line, leave out the first line. Keep the spaces at the start of the lines.
 

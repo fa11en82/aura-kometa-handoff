@@ -1,8 +1,8 @@
 # AURA → Kometa hand-off
 
 `aura-kometa-handoff.py` lets you pick artwork in [AURA](https://github.com/mediux-team/aura) (MediUX posters,
-backgrounds, season posters and title cards) and keep it in **Kometa's asset folders**, so Kometa applies it and
-keeps applying it. It works with any Kometa setup that uses assets. It runs as its own small Docker container
+backgrounds, season posters and title cards) and keep it in the asset folders of **[Kometa](https://kometa.wiki)**, so Kometa
+applies it and keeps applying it. It works with any Kometa setup that uses assets. It runs as its own small Docker container
 (`ghcr.io/mediux-team/aura-kometa-handoff`), or as a plain Python script.
 
 **In short:** you click artwork in AURA, and it stays on your movies and shows in Plex, also after Kometa has run.
@@ -39,12 +39,12 @@ Every grey box has a **copy button** in its top right corner.
 | Word | Meaning |
 |---|---|
 | **Plex** | The program that shows your movies and shows on your TV |
-| **MediUX** | A website where people share artwork for movies and shows |
-| **AURA** | An app where you browse that artwork and pick what you like for your own library |
-| **Kometa** | A program that runs once a day, makes collections in Plex and sets artwork |
+| **[MediUX](https://mediux.io)** | A website where people share artwork for movies and shows |
+| **AURA** | An app where you browse that artwork and pick what you like for your own library. [What it is](https://mediux-team.github.io/aura/), [how to use it](https://mediux-team.github.io/aura/how-to-use/) |
+| **Kometa** | A program that runs once a day, makes collections in Plex and sets artwork. [What it is](https://kometa.wiki/en/latest/) |
 | **Set** | Artwork by one creator that belongs together, such as the posters and title cards of one show |
 | **Title card** | The picture of one episode. **Background** (or backdrop): the large picture behind a movie or show |
-| **Asset** | An image file in Kometa's `assets` folder. Kometa puts it on the item with the same name |
+| **Asset** | An image file in Kometa's `assets` folder. Kometa puts it on the item with the same name. [Kometa's page about assets](https://kometa.wiki/en/latest/kometa/guides/assets/) |
 | **Staging folder** | The folder where AURA drops its images, and where this tool picks them up |
 | **Library** | A group in Plex, such as Movies or TV Shows |
 | **TMDb** | An online movie and TV database. Each movie and show has a number there, its **TMDb ID** |
@@ -59,9 +59,15 @@ Every grey box has a **copy button** in its top right corner.
 These steps take about 15 minutes. Each one says what you should see before going on.
 
 You need Plex, AURA and Kometa to be working already. If one isn't, set it up first:
-[AURA's docs](https://mediux-team.github.io/aura/), [Kometa's install guide](https://kometa.wiki/en/latest/kometa/install/).
 
-1. **Tell AURA to save the images it applies.** In AURA's settings, turn on *Save images locally*. Path: a
+| Program | Set it up | Is it working? |
+|---|---|---|
+| **AURA** | [AURA's install guide](https://mediux-team.github.io/aura/installation/) | You can open AURA in your browser and see your own movies and shows |
+| **Kometa** | [Kometa's install guide](https://kometa.wiki/en/latest/kometa/install/) | It has run at least once without errors, and you know where its `config.yml` is |
+| **Kometa's assets** | [Kometa's page about assets](https://kometa.wiki/en/latest/kometa/guides/assets/) | `config.yml` has a line that starts with `asset_directory:` |
+
+1. **Tell AURA to save the images it applies.** In AURA's settings, turn on *Save images locally* ([AURA's page about its
+   settings](https://mediux-team.github.io/aura/config/)). Path: a
    folder AURA can write to (for example `/aura-staging` inside AURA's container). Name templates: copy them from the
    [table in step 1](#1-set-up-aura-to-save-images) (the left column, `{{FolderName}}`).
    *You should see:* after you save any poster in AURA, a file such as `Movies/Alien (1979)/poster.jpg` in that folder.
@@ -93,7 +99,8 @@ You need Plex, AURA and Kometa to be working already. If one isn't, set it up fi
    ```
    docker logs aura-kometa-handoff
    ```
-   *You should see:* `copied …` for each image. Kometa puts the new images in Plex on its next run, usually the next night.
+   *You should see:* `copied …` for each image. Kometa puts the new images in Plex on its next run, usually the next night
+   ([when Kometa runs](https://kometa.wiki/en/latest/kometa/guides/scheduling/)).
 
 That's all most people need. Two things can come up later:
 - **A show waits with "special case, waiting for episodes.txt".** Its title cards are numbered differently from your
@@ -283,7 +290,8 @@ aura-kometa-handoff.py (every 15 min):  │ asks Plex: TMDb 348 in Movies = fold
 ```
 
 Kometa can keep all images of a library in one folder (**flat**) or give each item a folder of its own (**folders**). The line
-`asset_folders:` in Kometa's `config.yml` says which one you use. The names then are:
+`asset_folders:` in Kometa's `config.yml` says which one you use ([Kometa's page about its settings](https://kometa.wiki/en/latest/config/settings/)). The names
+then are:
 
 | AURA saves | Kometa `asset_folders: false` (`layout = flat`) | Kometa `asset_folders: true` (`layout = folders`) |
 |---|---|---|
@@ -319,7 +327,8 @@ for a [leftover it removed](#leftovers-in-plex) it puts Plex's own image back (`
 
 ## What you need
 
-- AURA and Kometa, both working, with Kometa using assets: its `config.yml` has a line `asset_directory`.
+- [AURA](https://mediux-team.github.io/aura/installation/) and [Kometa](https://kometa.wiki/en/latest/kometa/install/), both working, with Kometa using
+  [assets](https://kometa.wiki/en/latest/kometa/guides/assets/): its `config.yml` has a line `asset_directory`.
 - Plex. The script reads the Plex address and token from Kometa's `config.yml` (or you can set them).
 - Docker, or Python 3.8 or newer (Kometa's container already has it). It runs anywhere that can see AURA's staging
   folder and Kometa's asset folder and reach Plex.
@@ -328,7 +337,7 @@ for a [leftover it removed](#leftovers-in-plex) it puts Plex's own image back (`
 
 ### 1. Set up AURA to save images
 
-Open AURA in your browser and go to its settings. Turn on **saving images locally**, set the path to a folder of its own (here `/aura-staging`
+Open AURA in your browser and go to its settings ([AURA's page about them](https://mediux-team.github.io/aura/config/)). Turn on **saving images locally**, set the path to a folder of its own (here `/aura-staging`
 inside the AURA container), and set the name templates. A name template tells AURA what to call each file. **Copy the middle
 column of this table**, one box after the other. AURA fills in the parts between `{{ }}` itself. Since AURA 1.1.x, AURA can name the folder after the
 movie's or show's **folder on disk** (`{{FolderName}}`), the name Kometa uses; that's the recommended setup:
@@ -457,7 +466,7 @@ TV Shows =
 4K Movies = Movies
 ```
 
-Your Kometa config must look in the same folders, for example:
+Your Kometa config must look in the same folders ([how `asset_directory` works](https://kometa.wiki/en/latest/kometa/guides/assets/)), for example:
 ```yaml
 libraries:
   Movies:
@@ -1241,7 +1250,7 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `skipped …: comes from the newer …` | AURA saved the same image twice; the newer one was used |
 | `no Plex url/token` | Set `kometa_config` to Kometa's `config.yml`, or fill in `[plex]` |
 | `Plex: HTTP Error 401` | The token is wrong or expired |
-| Copied, but Plex doesn't show it | Kometa applies assets on its next run. Check that `asset_directory` covers the folder and `layout` matches `asset_folders` |
+| Copied, but Plex doesn't show it | Kometa applies assets on its next run. Check that `asset_directory` covers the folder and `layout` matches `asset_folders` ([Kometa's page about assets](https://kometa.wiki/en/latest/kometa/guides/assets/)) |
 | `special case, waiting for episodes.txt: …` | The show's title cards are numbered differently from your library. Add a line to `episodes.txt`: [step by step](#deciding-what-to-write-step-by-step), [examples](#worked-examples) |
 | `episodes.txt line N: … line skipped` | That line has a typo; the message says what. Common: a missing space after `:`, or ranges of different lengths on both sides of `=` |
 | A title card is on the wrong episode | The show needs (another) `episodes.txt` line. Fix the line, then `--fix-episodes --dry-run` and `--fix-episodes` to move cards already placed |
@@ -1255,6 +1264,7 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 
 - **Setting up AURA itself** (connecting your media server, MediUX, saving images): see [AURA's docs](https://mediux-team.github.io/aura/),
   including its [Kometa page](https://mediux-team.github.io/aura/kometa/).
+- **Setting up Kometa itself** (installing it, `config.yml`, assets, when it runs): see [Kometa's wiki](https://kometa.wiki/en/latest/).
 - **Setting up the hand-off:** follow the [setup steps](https://github.com/mediux-team/aura-kometa-handoff#install) in this
   repository ([Install](#install), then [Quick start](#quick-start)).
 
