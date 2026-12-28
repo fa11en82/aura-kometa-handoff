@@ -59,7 +59,7 @@ Every grey box has a **copy button** in its top right corner.
 These steps take about 15 minutes. Each one says what you should see before going on.
 
 You need Plex, AURA and Kometa to be working already. If one isn't, set it up first:
-[AURA's docs](https://mediux-team.github.io/aura/), [Kometa's install guide](https://kometa.wiki/en/latest/kometa/install/overview/).
+[AURA's docs](https://mediux-team.github.io/aura/), [Kometa's install guide](https://kometa.wiki/en/latest/kometa/install/).
 
 1. **Tell AURA to save the images it applies.** In AURA's settings, turn on *Save images locally*. Path: a
    folder AURA can write to (for example `/aura-staging` inside AURA's container). Name templates: copy them from the
