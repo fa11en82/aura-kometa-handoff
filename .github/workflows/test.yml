@@ -21,6 +21,7 @@ jobs:
           python tests/test_plex_reset.py
           python tests/test_leftovers_special.py
           python tests/test_leftovers_standalone.py
+          python tests/test_placeholders.py
   windows:
     runs-on: windows-latest
     steps:

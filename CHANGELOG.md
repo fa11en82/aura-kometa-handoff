@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.0 (2026-12-30)
+
+- **Placeholders (new, off by default):** AURA 1.4.4 stopped downloading an image again when only the video file changed, but only if the image it saved is still in its save folder. The hand-off deletes images from there, so AURA downloaded them again after every file change, rename or move to another drive. With `placeholders = on` the hand-off leaves a tiny file (45 bytes, no picture) in place of each image. AURA sees the image as saved; new versions on MediUX still come in as before. On the first run it also makes one for every image AURA has saved that is already in Kometa's folder. Turn it off for one run before you go back to an older version. See [Placeholders](README.md#placeholders-no-repeat-downloads).
+- With `--loop` (the Docker image), files you add to or remove from Kometa's asset folder yourself are noticed on the next run, instead of after a restart.
+- The log says how many handed-off files were `cleared` from staging (was: `deleted`).
+
 ## 1.8.8 (2026-12-27)
 
 Documentation only; the script works the same as 1.8.7.

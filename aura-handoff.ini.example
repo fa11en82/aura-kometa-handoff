@@ -37,6 +37,10 @@ keep_replaced_days = 14
 # Days to keep an image in AURA's staging folder after it was handed off
 # (0 = delete it in the same run, never = keep it)
 staging_days = 0
+# Placeholders (1.9.0): on = leave a tiny file in staging for each image that was handed off, so AURA sees it as
+# saved and doesn't download it again when only your video file changed. Needs AURA 1.4.4 or later with "Apply Images
+# to Media Server" off. See README.md, "Placeholders". off = delete handed-off images from staging.
+placeholders = off
 # Discord: "kometa" = the first Discord webhook in Kometa's run_end / error / changes webhooks,
 # "aura" = the webhook of AURA's own Discord notification (AURA Settings -> Notifications; needs [paths] aura_db,
 # read on every run, Kometa's if AURA has none), a https://discord.com/api/webhooks/... URL, or "none"

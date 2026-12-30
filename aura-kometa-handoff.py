@@ -22,6 +22,8 @@ Kometa then applies them on its next run. Safety:
   posted to Discord once and retried every run for hold_hours (24 by default), then moved to replaced/<date>/Unplaced/.
 - If AURA saved the same image twice in one go (the same collection under two library folders), the newest wins.
 - Staging files are deleted as soon as they are handed off (staging_days = 0, the default since 1.3.0).
+- Placeholders (optional, 1.9.0, [options] placeholders = on): instead of deleting a handed-off image from staging,
+  leave a tiny file in its place, so AURA (1.4.4 or later) sees it's saved and doesn't download it again. See README.md.
 - Leftovers (optional, needs [paths] aura_db): when a movie or show gets a new set, its older images that the new
   set doesn't cover (a background, Season03, an old title card) are moved to replaced/ too. See README.md.
 
@@ -65,7 +67,7 @@ except ImportError:                                       # Windows
     fcntl = None
     import msvcrt
 
-VERSION = "1.8.8"
+VERSION = "1.9.0"
 CHANNEL = ""                 # the development repository's release workflow writes "develop" here; stable builds have none
 VERSION_NAME = VERSION + (f"-{CHANNEL}" if CHANNEL else "")
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -195,6 +197,8 @@ class Settings:
         self.episode_matching = em not in ("off", "no", "false", "0")
         fs = g("options", "fetch_skipped", "on").lower()
         self.fetch_skipped = fs not in ("off", "no", "false", "0")
+        ph = g("options", "placeholders", "off").lower()
+        self.placeholders = ph in ("on", "yes", "true", "1")
         self.replaced = os.path.join(self.data, "replaced")
         self._kometa = None
 
@@ -881,11 +885,173 @@ def prune_replaced(s):
             log(f"deleted replaced/{d} (older than {s.keep_days} days)")
 
 
+# ------------------------------------------------------------------------------------------ placeholders
+# With "Apply Images to Media Server" off, AURA (1.4.4+) doesn't download an image again just because the video file
+# changed, if the image it saved is still in its save folder. It recognizes its own files by the line it adds at the
+# end. A placeholder is only that line, without the picture: AURA sees the image as saved, and it takes no room.
+# When AURA does save a new version it writes over the placeholder, and that's a normal image to hand off.
+STUB_TAG = re.compile(rb"\n(?:aura|AURA):\d{8}T\d{6}\.\d{9}Z:[0-9a-f]{12}$")
+STUB_CHECK = 3600         # seconds between checks that Kometa still has the images behind the placeholders
+
+
+def is_stub(path):
+    """is this staging file a placeholder?"""
+    try:
+        if os.path.getsize(path) > 64:
+            return False
+        with open(path, "rb") as f:
+            return bool(STUB_TAG.fullmatch(f.read()))
+    except OSError:
+        return False
+
+
+def make_stub(path):
+    """shrink a handed-off image to its placeholder, in place (same owner and permissions); False if AURA didn't save it"""
+    with open(path, "r+b") as f:
+        f.seek(max(0, os.path.getsize(path) - 64))
+        m = STUB_TAG.search(f.read())
+        if not m:
+            return False
+        f.seek(0); f.write(m.group(0)); f.truncate()
+    return True
+
+
+def note_stub(state, reld, lib, key, folders, stem, name):
+    """remember where a staged image went: name = its name in Kometa's folder, "" when Kometa doesn't use it"""
+    e = state.setdefault("stubs", {}).setdefault(reld, {})
+    e.update(lib=lib, key=key, folders=list(folders) or e.get("folders", []))
+    if norm_name(stem) == name:
+        e.get("map", {}).pop(stem, None)
+    else:
+        e.setdefault("map", {})[stem] = name
+
+
+def aura_paths(s):
+    """"id" or "folder" when AURA's name templates are the README's (<Plex library>/<TMDb ID or folder name>/<name>),
+    else None: only then it's known where AURA looks for a saved image"""
+    import sqlite3
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+    try:
+        t = dict(c.execute("select key, value from Config where key like 'Images.SaveImagesLocally.NameTemplates.%'"))
+    finally:
+        c.close()
+    t = {k.rsplit(".", 1)[-1]: v.strip('"').lstrip("/") for k, v in t.items()}
+    sn = "{{SeasonNumber}}"
+    want = {"Poster": "poster", "Backdrop": "background", "SeasonPoster": f"Season{sn}", "Titlecard": f"S{sn}E{{{{EpisodeNumber}}}}"}
+    return next((how for how, var in (("id", "TMDBID"), ("folder", "FolderName"))
+                 if all(t.get(k) == "{{LibraryTitle}}/{{" + var + "}}/" + v for k, v in want.items())), None)
+
+
+def fill_stubs(s, state, folders):
+    """the first run with placeholders on: one for every image AURA has saved that is already in Kometa's folder"""
+    import sqlite3
+    how = aura_paths(s)
+    if not how:
+        log("placeholders: AURA's name templates aren't the README's, so only new images get one"); return folders
+    c = sqlite3.connect(db_uri(s.aura_db), uri=True, timeout=10)
+    try:
+        saved = sorted({(r[0], str(r[1])) for r in c.execute("select library_title, tmdb_id from SavedItems")})
+    finally:
+        c.close()
+    fixed = {"poster": "poster", "backdrop": "background", "logo": "logo", "square_art": "square"}
+    tag = f"\naura:{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%S}.000000000Z:{'0' * 12}".encode()
+    n = shows = 0
+    for lib, tmdb in saved:
+        libdir = s.library_dir(lib)
+        if libdir is None:
+            continue
+        folders = folders or Folders(Plex(s))
+        names, _, _, _ = folders.resolve(lib, tmdb)
+        if not names:
+            continue
+        keys = {}
+        for src in (aura_plan(s, lib, tmdb) or {}, aura_standalone(s, lib, tmdb)):
+            for t, ks in src.items():
+                if isinstance(ks, set):
+                    keys.setdefault(t, set()).update(ks)
+        made = 0
+        for sub, fs in ([(tmdb, names)] if how == "id" else [(f, [f]) for f in names]):
+            d = os.path.join(s.staging, lib, sub)
+            for t, k in [(t, k) for t, ks in keys.items() for k in ks]:
+                m = re.fullmatch(r"S(\d+)(?:E(\d+))?", k)
+                if t in fixed: name = fixed[t]
+                elif m and m.group(2): name = f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}"
+                elif m: name = f"Season{int(m.group(1)):02d}" + ("_background" if t == "season_backdrop" else "")
+                else: continue
+                if not any(old_versions(*target(s, libdir, f, name)) for f in fs):
+                    continue                              # not in Kometa's folder: AURA may fetch it
+                if any(os.path.exists(os.path.join(d, name + e)) for e in IMG_EXT):
+                    continue
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, name + ".jpg"), "wb") as f:
+                    f.write(tag)
+                note_stub(state, f"{lib}/{sub}", lib, sub, fs, name, name); made += 1
+        n += made; shows += bool(made)
+    log(f"placeholders: made {n} for {shows} item(s) already in Kometa's folder")
+    return folders
+
+
+def check_stubs(s, state, folders, now):
+    """keep the placeholders true to Kometa's folder: an image that's gone there loses its placeholder, so AURA may
+    save it again; a media folder that was renamed gets its images under the new name"""
+    if now - state.get("stubs_at", 0) < STUB_CHECK:
+        return folders
+    stubs, gone, moved = state.setdefault("stubs", {}), 0, 0
+    for reld, e in list(stubs.items()):
+        d = os.path.join(s.staging, reld)
+        files = [f for f in os.listdir(d) if os.path.splitext(f)[1].lower() in IMG_EXT and is_stub(os.path.join(d, f))] \
+            if os.path.isdir(d) else []
+        if not files:
+            if not os.path.isdir(d):
+                stubs.pop(reld)
+            continue
+        libdir = s.library_dir(e["lib"])
+        if libdir is None:
+            continue
+        folders = folders or Folders(Plex(s))
+        names, _, _, _ = folders.resolve(e["lib"], e["key"])
+        if not names:
+            continue                                      # not in Plex right now (being moved, say): leave it
+        for fn in files:
+            stem = os.path.splitext(fn)[0]
+            name = e.get("map", {}).get(stem, norm_name(stem))
+            if not name or any(old_versions(*target(s, libdir, f, name)) for f in names):
+                continue
+            old = next((v[0] for f in e["folders"] if f not in names for v in [old_versions(*target(s, libdir, f, name))] if v), None)
+            if old:                                       # renamed folder: AURA won't save it again, so copy it here
+                for f in names:
+                    tdir, st = target(s, libdir, f, name)
+                    os.makedirs(tdir, exist_ok=True)
+                    dst = os.path.join(tdir, st + os.path.splitext(old)[1])
+                    shutil.copyfile(old, dst + ".part"); os.replace(dst + ".part", dst)
+                    _index.setdefault(tdir, {})[st] = [os.path.basename(dst)]
+                    log(f"folder renamed: copied {relpath(old, s.assets)} -> {relpath(dst, s.assets)}"); moved += 1
+            else:
+                os.remove(os.path.join(d, fn)); gone += 1
+        e["folders"] = names
+    if gone:
+        log(f"placeholders: removed {gone}, their images are no longer in Kometa's folder")
+    state["stubs_at"] = now
+    return folders
+
+
+def drop_stubs(s, state):
+    """placeholders were turned off: remove them all"""
+    n = 0
+    for reld in state.pop("stubs", {}):
+        d = os.path.join(s.staging, reld)
+        for fn in os.listdir(d) if os.path.isdir(d) else []:
+            if is_stub(os.path.join(d, fn)):
+                os.remove(os.path.join(d, fn)); n += 1
+    state.pop("stubs_at", None)
+    log(f"placeholders are off: removed {n}")
+
+
 def clean_staging(s, state, is_library=lambda name: True):
     """delete staging files handed off more than staging_days ago (0 = this run) and unchanged since"""
     if s.staging_days is None:
         return
-    cutoff, n = time.time() - s.staging_days * 86400, 0
+    cutoff, n, stubs = time.time() - s.staging_days * 86400, 0, 0
     for rel, at in list(state["done_at"].items()):
         if at > cutoff:
             continue
@@ -894,7 +1060,10 @@ def clean_staging(s, state, is_library=lambda name: True):
             st = os.stat(src)
             if [int(st.st_mtime), st.st_size] != state["done"].get(rel):
                 continue                                   # AURA saved a newer version: handled normally
-            os.remove(src)
+            if s.placeholders and rel.rpartition("/")[0] in state.get("stubs", {}) and make_stub(src):
+                stubs += 1
+            else:
+                os.remove(src)
             n += 1
         except FileNotFoundError:
             pass
@@ -911,8 +1080,9 @@ def clean_staging(s, state, is_library=lambda name: True):
         except OSError:
             pass
     if n:
-        log(f"staging: deleted {n} handed-off file(s)" if not s.staging_days
-            else f"staging: deleted {n} file(s) handed off more than {s.staging_days} days ago")
+        log((f"staging: cleared {n} handed-off file(s)" if not s.staging_days
+             else f"staging: cleared {n} file(s) handed off more than {s.staging_days} days ago")
+            + (f", {stubs} left as placeholder(s)" if stubs else ""))
 
 
 def expire_reported(s, state, dry_run):
@@ -1113,7 +1283,7 @@ def remove_leftovers(s, state, prot, touched, handled, dry_run, epmaps=None, rem
     for (lib, tmdb), (names, d, reld) in sorted(touched.items()):
         waiting = False                                   # more of this item still to come: clean up later
         for fn in os.listdir(d) if os.path.isdir(d) else []:
-            if os.path.splitext(fn)[1].lower() not in IMG_EXT:
+            if os.path.splitext(fn)[1].lower() not in IMG_EXT or is_stub(os.path.join(d, fn)):
                 continue
             r, st = f"{reld}/{fn}", os.stat(os.path.join(d, fn))
             if r not in handled and state["done"].get(r) != [int(st.st_mtime), st.st_size]:
@@ -1405,7 +1575,7 @@ def fetch_skipped(s, state, folders, dry_run, now):
                 n = 0
                 for name, url, sig in got:
                     dst = os.path.join(d, name + os.path.splitext(url)[1])
-                    if not any(os.path.exists(os.path.join(d, name + e)) for e in IMG_EXT):
+                    if not any(os.path.exists(os.path.join(d, name + e)) and not is_stub(os.path.join(d, name + e)) for e in IMG_EXT):
                         req = urllib.request.Request(url, headers={"User-Agent": f"aura-kometa-handoff/{VERSION}"})
                         with urllib.request.urlopen(req, timeout=60) as r:
                             data = r.read()
@@ -1613,7 +1783,7 @@ def check(s):
     staged = sorted(d for d in os.listdir(s.staging) if os.path.isdir(os.path.join(s.staging, d))) \
         if os.path.isdir(s.staging) else []
     for top in staged:
-        n = sum(len(f) for _, _, f in os.walk(os.path.join(s.staging, top)))
+        n = sum(not is_stub(os.path.join(w, x)) for w, _, f in os.walk(os.path.join(s.staging, top)) for x in f)
         lib = folders.library_of(top, s) if folders and secs else (top if s.library_dir(top) else None)
         if top == COLL or not lib:
             print(f"  ..    '{top}' in staging isn't a handled Plex library or one of its root folders: only collection "
@@ -1643,6 +1813,7 @@ def check(s):
             line(good, text)
     print(f"  ..    images it can't place: kept in staging {f'{s.hold_hours:g} h, then moved to replaced/' if s.hold_hours else 'until placed'}"
           " (hold_hours); collection images waiting for their collection: no limit")
+    print("  ..    placeholders: " + ("on (needs AURA 1.4.4 or later, with Apply Images to Media Server off)" if s.placeholders else "off"))
     if s.aura_collections == "delete":
         line(bool(s.aura_db), "aura_collections = delete: Plex collections AURA creates are deleted"
              if s.aura_db else "aura_collections = delete needs [paths] aura_db")
@@ -1744,6 +1915,7 @@ def run(a):
     lock = take_lock(os.path.join(s.data, ".lock"))
     if lock is None:
         return                                            # the previous run is still busy
+    _index.clear()                                        # --loop: see what changed in Kometa's folder since the last run
     if os.path.exists(s.state):
         with open(s.state, encoding="utf-8") as f:
             state = json.load(f)
@@ -1827,11 +1999,14 @@ def run(a):
                     continue                              # AURA may still be writing it
             except OSError:
                 continue
-            strays.append(rel)
+            if not is_stub(os.path.join(root, f)):
+                strays.append(rel)
 
     items = []          # every staged file, NEWEST first: when two go to the same asset in one run (AURA saved the
     for lib, d, tmdb, reld, is_coll, clib in work:        # same collection under two library folders), the newest wins
         for fn in os.listdir(d) if os.path.isdir(d) else []:
+            if is_stub(os.path.join(d, fn)):
+                continue
             try:
                 items.append((-os.path.getmtime(os.path.join(d, fn)), reld, fn, lib, d, tmdb, is_coll, clib))
             except OSError:
@@ -1938,6 +2113,8 @@ def run(a):
                         if not a.dry_run:
                             state["done"][rel] = sig
                             state["done_at"].setdefault(rel, time.time())
+                            if s.placeholders:
+                                note_stub(state, reld, lib, tmdb, [], name, "")
                         log(f"{'would leave' if a.dry_run else 'left'} {rel} in staging: Kometa has no thumb asset")
                         continue
                     name = norm_name(name)
@@ -1960,6 +2137,8 @@ def run(a):
                             if not a.dry_run:
                                 state["done"][rel] = sig
                                 state["done_at"][rel] = time.time()
+                                if s.placeholders:
+                                    note_stub(state, reld, lib, tmdb, names, os.path.splitext(fn)[0], "")
                             log(f"{'would skip' if a.dry_run else 'skipped'} {rel} (episodes.txt: not used)")
                             continue
                         name = card_name(tgt)
@@ -2015,6 +2194,8 @@ def run(a):
                 else:
                     state["done"][rel] = sig
                     state["done_at"][rel] = time.time()
+                    if s.placeholders and not coll_img:
+                        note_stub(state, reld, lib, tmdb, names, os.path.splitext(fn)[0], name)
                     state["protected"].pop(rel, None)
                     if rel in state["reported"]:
                         state["reported"].remove(rel)
@@ -2146,6 +2327,15 @@ def run(a):
         except Exception:
             return True                                   # can't tell: keep the folder
     clean_staging(s, state, is_library)
+    try:
+        if s.placeholders:
+            if "stubs_at" not in state and s.aura_db:
+                folders = fill_stubs(s, state, folders)
+            folders = check_stubs(s, state, folders, now)
+        elif "stubs" in state:
+            drop_stubs(s, state)
+    except Exception as e:                                # never in the way of the hand-off itself
+        log(f"placeholders failed ({type(e).__name__}: {e}); tried again next run")
     if not a.loop:                                        # a single run says how it went, never silent (1.8.4)
         missing = []
         if not os.path.isdir(s.assets):
@@ -2154,7 +2344,7 @@ def run(a):
             missing.append("no Plex url/token")
         if missing:
             log("not set up yet: " + "; ".join(missing) + ". Run --check to see what to fix.")
-        elif not work and not fetched and not aura_removed:
+        elif not items and not fetched and not aura_removed:
             log("done: nothing new in AURA's staging folder")
     tmp = s.state + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

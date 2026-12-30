@@ -313,7 +313,8 @@ What it takes care of:
 - **Newest wins:** if AURA saved the same image twice (for example a collection under two library folders), the one
   it saved last is used and the older one is skipped.
 - **Staging tidies itself:** an image is deleted from staging as soon as it's handed off (since 1.3.0; set
-  `staging_days` to keep them longer). Protected and unmatched images stay until they can be applied.
+  `staging_days` to keep them longer). Protected and unmatched images stay until they can be applied. It can leave a
+  tiny [placeholder](#placeholders-no-repeat-downloads) behind so AURA doesn't download the same image again.
 - **Leftovers from an older set (optional):** when an item gets a new set, its older images that the new set doesn't
   cover are moved to `replaced/` too, and Plex's own image is put back so Plex stops showing them (see
   [Leftovers](#leftovers-from-an-older-set)). Needs `[paths] aura_db`.
@@ -445,6 +446,7 @@ table shows the ZIP's defaults:
 | `[options] keep_replaced_days` | `14` | how long replaced assets are kept |
 | `[paths] aura_db` | empty (off) | AURA's `AURA.db`, read-only, to remove [leftovers](#leftovers-from-an-older-set) |
 | `[options] staging_days` | `0` | days an image stays in staging after the hand-off (`0` = deleted in the same run, `never` = kept) |
+| `[options] placeholders` | `off` | `on` = leave a tiny file in staging for each image handed off, so AURA doesn't download it again when only your video file changed; see [Placeholders](#placeholders-no-repeat-downloads) |
 | `[options] discord_webhook` | `kometa` | `kometa` = the first Discord webhook in Kometa's `run_end`, `error` or `changes`; `aura` = the webhook of AURA's own Discord notification (AURA Settings → Notifications), read from `aura_db` on every run, Kometa's if AURA has none; or a webhook URL; or `none` |
 | `[options] hold_hours` | `24` | hours an image that can't be placed stays in staging before it's moved to `replaced/<date>/Unplaced/`; `never` = keep retrying. Collection images waiting for their collection have no limit |
 | `[options] leftovers_in_plex` | `reset` | `reset` = when a [leftover](#leftovers-from-an-older-set) is removed, put Plex's own image back so Plex stops showing it (see [Leftovers in Plex](#leftovers-in-plex)); `keep` = leave Plex as it is |
@@ -798,6 +800,7 @@ Every setting can be an environment variable; it wins over `aura-handoff.ini`. E
 | `HANDOFF_LAYOUT` | `[options] layout` | `flat` |
 | `HANDOFF_KEEP_REPLACED_DAYS` | `[options] keep_replaced_days` | `14` |
 | `HANDOFF_STAGING_DAYS` | `[options] staging_days` | `0` |
+| `HANDOFF_PLACEHOLDERS` | `[options] placeholders` | `off` |
 | `HANDOFF_HOLD_HOURS` | `[options] hold_hours` | `24` |
 | `HANDOFF_DISCORD_WEBHOOK` | `[options] discord_webhook` | `kometa` |
 | `HANDOFF_COLLECTIONS` | `[options] collections` | `Collections` |
@@ -1220,6 +1223,73 @@ applies them at its next run.
 
 **AURA 1.1.0 and later** can save images without applying them in Plex (an "apply images" preference, stored as `ApplyImages`): turn applying off and AURA only saves, so you no longer need the separate account. Its log then says "images saved only".
 
+## Placeholders: no repeat downloads
+
+*New in 1.9.0. Off unless you turn it on.*
+
+**What it solves.** AURA's Auto Download checks your saved sets. When a video file changed (you replaced it with a better
+copy, renamed it, or moved it to another drive), AURA downloads that item's images again, even though the images are the
+same. Since version 1.4.4, AURA skips that download if the image it saved earlier is still in its save folder. But the
+hand-off empties that folder, so AURA never finds the image and downloads it again.
+
+**What it does.** With placeholders on, the hand-off still copies each image to Kometa's folder. Then, instead of
+deleting AURA's copy, it shrinks it to a **placeholder**: a file with the same name that holds only the short line AURA
+adds to the end of every image it saves (45 bytes). There's no picture in it. AURA recognizes its line and treats the
+image as saved.
+
+| What happens | What you get |
+|---|---|
+| Your video file changes, the image on MediUX doesn't | AURA finds the placeholder and downloads nothing |
+| The creator updates the image on MediUX | AURA downloads it over the placeholder, and the hand-off passes it on as usual |
+| You save another set in AURA | the same: the new images replace the placeholders |
+| You remove an image from Kometa's folder | its placeholder is removed within about an hour, so AURA may download it again the next time something changes |
+| A movie's or show's folder gets a new name | the images are copied to the new name in Kometa's folder (AURA set to name folders by TMDb ID; by folder name, AURA downloads them again) |
+
+The first run with placeholders on also makes one for each image AURA has saved that is already in Kometa's folder, so
+you don't have to download anything again first. That needs `[paths] aura_db` and the name templates from
+[step 1](#1-set-up-aura-to-save-images). With other templates, only newly handed-off images get one. Collection images
+don't get placeholders, because AURA doesn't download those again for a changed video file.
+
+**What you need:**
+
+- AURA **1.4.4 or later**
+- in AURA's settings, **Apply Images to Media Server** turned **off** (see [above](#should-aura-also-change-plex)). With it
+  on, AURA always downloads again, and placeholders change nothing.
+
+**Turn it on:**
+
+1. Open `aura-handoff.ini` and add this line under `[options]`:
+
+   ```ini
+   placeholders = on
+   ```
+
+   Or, in Docker, add this to the container's `environment:` and recreate the container:
+
+   ```yaml
+   - HANDOFF_PLACEHOLDERS=on
+   ```
+
+2. Wait for the next run (15 minutes at most), then look at the log:
+
+   ```bash
+   docker logs --tail 20 aura-kometa-handoff
+   ```
+
+   You should see a line like this (the numbers are your own):
+
+   ```text
+   placeholders: made 18291 for 1300 item(s) already in Kometa's folder
+   ```
+
+From then on, the images in AURA's staging folder that won't open in a picture viewer are placeholders. That's normal:
+the real images are in Kometa's asset folder. Each one takes one block on your disk (usually 4 KB), so 18,000 need about 77 MB.
+
+**Turn it off:** set `placeholders = off` (or remove the Docker line). The next run removes all placeholders.
+
+> **Going back to a version before 1.9.0?** Turn placeholders off first and wait for one run. Older versions don't know
+> them and would copy them to Kometa's folder as if they were images.
+
 ## Files it keeps
 
 In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
@@ -1228,7 +1298,7 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 |---|---|
 | `aura-handoff.ini` | your settings |
 | `protected.txt` | protected items, if you made one |
-| `state.json` | what has been handed off, reported and is waiting for its collection, so each image is copied and posted once. Delete it and the next run checks everything again (identical files aren't copied twice) |
+| `state.json` | what has been handed off, reported, has a placeholder and is waiting for its collection, so each image is copied and posted once. Delete it and the next run checks everything again (identical files aren't copied twice) |
 | `replaced/<date>/<library>/` | assets it replaced, named `<name> [YYYY-MM-DD HHMM].<ext>`, kept 14 days. To undo, copy one back under its original name |
 | `replaced/<date>/Unplaced/` | images that couldn't be placed within `hold_hours`, named after their staging path |
 | `.lock` | stops two runs at once |
@@ -1248,6 +1318,8 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `in no library or collection folder` | The image isn't in a `<library>/<TMDb ID>/` or collection folder; check AURA's name templates |
 | `waiting for its collection` | No collection with that name exists yet; it goes in once one does. Delete it from staging to drop it |
 | `skipped …: comes from the newer …` | AURA saved the same image twice; the newer one was used |
+| AURA downloads the same images again after every file change | turn on [placeholders](#placeholders-no-repeat-downloads) |
+| Images in AURA's staging folder are 45 bytes and don't open | they're [placeholders](#placeholders-no-repeat-downloads); the real images are in Kometa's folder |
 | `no Plex url/token` | Set `kometa_config` to Kometa's `config.yml`, or fill in `[plex]` |
 | `Plex: HTTP Error 401` | The token is wrong or expired |
 | Copied, but Plex doesn't show it | Kometa applies assets on its next run. Check that `asset_directory` covers the folder and `layout` matches `asset_folders` ([Kometa's page about assets](https://kometa.wiki/en/latest/kometa/guides/assets/)) |
