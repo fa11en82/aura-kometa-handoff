@@ -82,3 +82,5 @@ releases. New versions are tested first as development builds: `develop` (the ne
 
 Not using Docker? A ZIP for Linux, macOS and Windows is on the
 [releases page](https://github.com/mediux-team/aura-kometa-handoff/releases).
+
+<p align="center"><a href="https://github.com/fa11en82"><img src="https://raw.githubusercontent.com/fa11en82/fa11en82/main/assets/f8.png" alt="fa11en82 logo" width="160"></a></p>
