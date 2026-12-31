@@ -1,0 +1,105 @@
+name: Report a problem
+description: Something in the hand-off doesn't work as it should
+title: "[Problem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Reports are public.** Before you paste anything, replace passwords, tokens, API keys, webhook addresses and your public web address with `REMOVED`. Screenshots count too.
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Where did the problem happen?"
+      options:
+        - "Setup or settings (--check)"
+        - "Copying images to Kometa"
+        - "Placeholders"
+        - "Leftovers from an older set"
+        - "Collections"
+        - "Special cases (episodes.txt)"
+        - "Discord messages"
+        - "Plex"
+        - "Installing or updating"
+        - "Something else"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened, and what did you expect?"
+      description: |
+        Say what you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to make it happen again"
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: "Version"
+      description: |
+        The output of `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --version`, for example 1.9.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: "How do you run it?"
+      options:
+        - "Docker (its own container)"
+        - "The script inside Kometa's container"
+        - "The script without Docker (Linux or macOS)"
+        - "Windows"
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: "Your setup"
+      description: |
+        Operating system, and the versions of AURA, Kometa and Plex. Say whether Kometa uses `asset_folders: true` or `false`, and whether **Apply Images to Media Server** is on in AURA.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: "Your settings"
+      description: |
+        Your `aura-handoff.ini` or the `environment:` lines of your compose file, with secrets replaced by `REMOVED`.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: "Output of --check"
+      description: |
+        Run `docker exec aura-kometa-handoff python3 /app/aura-kometa-handoff.py --check` (inside Kometa's container or without Docker: run the script with `--check`) and paste everything.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Logs"
+      description: |
+        Run `docker logs --since 24h aura-kometa-handoff` and paste what it shows around the problem. Without Docker, paste the script's output.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I removed passwords, tokens, API keys and webhook addresses.
+          required: true
