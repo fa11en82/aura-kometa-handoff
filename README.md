@@ -30,8 +30,10 @@ Every grey box has a **copy button** in its top right corner.
 - [Standalone images, and images from more than one set](#standalone-images-and-images-from-more-than-one-set)
 - [Protecting your own artwork](#protecting-your-own-artwork)
 - [Should AURA also change Plex?](#should-aura-also-change-plex)
+- [Placeholders: no repeat downloads](#placeholders-no-repeat-downloads)
 - [Files it keeps](#files-it-keeps)
 - [Troubleshooting](#troubleshooting)
+- [How releases are tested and promoted](#how-releases-are-tested-and-promoted)
 - [Questions and feedback](#questions-and-feedback)
 
 ## Words used here
@@ -1237,6 +1239,18 @@ deleting AURA's copy, it shrinks it to a **placeholder**: a file with the same n
 adds to the end of every image it saves (45 bytes). There's no picture in it. AURA recognizes its line and treats the
 image as saved.
 
+**How it works, step by step:**
+
+1. AURA saves an image in the staging folder and adds its short line to the end of the file.
+2. At its next run, the hand-off copies the image to Kometa's folder.
+3. It then shrinks the file in the staging folder to that line. The name and place stay the same.
+4. Later your video file changes. AURA's Auto Download looks for the image, finds a file with its own line on it, and
+   downloads nothing.
+5. If the image changes on MediUX, AURA downloads the new one over the placeholder. The hand-off sees a picture again
+   and starts over at step 2.
+
+The hand-off tells a placeholder from an image by what's in the file, so a placeholder is never copied to Kometa.
+
 | What happens | What you get |
 |---|---|
 | Your video file changes, the image on MediUX doesn't | AURA finds the placeholder and downloads nothing |
@@ -1331,6 +1345,29 @@ In the `data` folder (`/data` in Docker, the script's folder for the ZIP):
 | `Plex: couldn't reset … yet` | Plex didn't answer; it's tried again on the next runs |
 | `--reset-plex …: the asset is still in Kometa's folder` | Remove the asset first (it's Kometa's image while it's there), or replace it there |
 | `Permission denied` | The script's user can't write to the assets folder; use `docker exec -u <uid>:<gid>` or fix the folder's owner |
+
+## How releases are tested and promoted
+
+There are two channels:
+
+| Channel | Branch | Image tag | What it is |
+|---|---|---|---|
+| Development | `develop` | `:develop` | The next version, while it's being tested |
+| Stable | `main` | `:latest` and version numbers such as `:1.9.0` | What most people should run |
+
+A new version reaches stable like this:
+
+1. The change goes to `develop`, and the automated tests run.
+2. The version is tagged in the development repository, which builds a `:develop` image and a pre-release.
+3. That build is used for real for **at least 72 hours**. It has to run without errors and do what it was changed to
+   do.
+4. If something is wrong, the fix goes into a new build, and the 72 hours start again.
+5. Then the maintainer approves it, and the tested commit, unchanged, is promoted: `main` moves to it, and the stable
+   image, release and wiki are published.
+
+Changes to the documentation alone don't change the program, so they can go to both branches without this wait.
+
+The `:develop` image is for people who want to help test. It can have faults that haven't been found yet.
 
 ## Questions and feedback
 
